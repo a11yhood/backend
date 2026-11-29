@@ -11,6 +11,20 @@ This file starts from the change below; prior history is not backfilled.
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-11-28
+
+### Fixed
+
+- Sorting products by **Updated** lists products with no update date last, in both directions.
+
+### Security
+
+- Upgraded dependencies with open security alerts: `pillow`, `certifi`, `oauthlib`, `pyjwt`, `soupsieve`, `urllib3` and `multidict`.
+
+### Changed
+
+- Routine dependency updates, including FastAPI, Pydantic, SQLAlchemy and the Supabase client.
+
 ## [0.6.4] - 2026-11-26
 
 ### Security
