@@ -318,6 +318,7 @@ def create_user_request(
     created_request = (
         wait_for_row_visibility(db, "user_requests", "id", created_request["id"]) or created_request
     )
+    created_request = _approve_if_unowned(db, created_request)
 
     return _to_response_row(created_request)
 
@@ -343,6 +344,45 @@ def _can_review_request(current_user: dict, request_data: dict, db) -> bool:
         .execute()
     )
     return bool(owner_check.data)
+
+
+def _is_unowned_product(db, product_id: str) -> bool:
+    """Return True for a product with no creator and no editors that is not banned."""
+    product = (
+        db.table("products").select("created_by, banned").eq("id", product_id).limit(1).execute()
+    )
+    if not product.data or product.data[0].get("created_by") or product.data[0].get("banned"):
+        return False
+    editors = (
+        db.table("product_editors")
+        .select("user_id")
+        .eq("product_id", product_id)
+        .limit(1)
+        .execute()
+    )
+    return not editors.data
+
+
+def _approve_if_unowned(db, request_row: dict) -> dict:
+    """Grant a product-ownership request at once when nobody owns the product.
+
+    An approved request with no reviewer records that approval was automatic.
+    """
+    if request_row.get("type") != "product-ownership":
+        return request_row
+    if not _is_unowned_product(db, request_row["product_id"]):
+        return request_row
+
+    # Grant first, so a failure leaves the request pending for manual review.
+    _grant_permission(db, request_row)
+    now = datetime.now(UTC).isoformat()
+    updated = (
+        db.table("user_requests")
+        .update({"status": "approved", "reviewed_at": now, "updated_at": now})
+        .eq("id", request_row["id"])
+        .execute()
+    )
+    return updated.data[0] if updated.data else request_row
 
 
 @router.patch("/{request_id}", response_model=UserRequestResponse)
