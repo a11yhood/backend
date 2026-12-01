@@ -8,6 +8,8 @@ import zlib
 
 import pytest
 
+from services.image_references import get_or_create_image_id
+
 pytestmark = pytest.mark.integration
 
 def _make_png_bytes(width: int = 1, height: int = 1) -> bytes:
@@ -126,23 +128,11 @@ def test_product_response_includes_image_identifiers(client, test_user, auth_hea
     assert "image_url" not in loaded
 
 
-def test_get_image_by_id_serves_uploaded_image_bytes(client, test_user, auth_headers):
-    source_url = f"https://github.com/a11yhood/image-by-id-uploaded-{uuid.uuid4()}"
+def test_get_image_by_id_serves_stored_image_bytes(client, clean_database):
     data_url = f"data:image/png;base64,{base64.b64encode(_PNG_1PX).decode('ascii')}"
-    create_response = client.post(
-        "/api/products",
-        headers=auth_headers(test_user),
-        json={
-            "name": "Image by ID Uploaded",
-            "description": "integration test product",
-            "source_url": source_url,
-            "image": {"url": data_url},
-        },
-    )
-    assert create_response.status_code == 201
-    created = create_response.json()
+    image_id = get_or_create_image_id(clean_database, data_url)
 
-    image_response = client.get(f"/api/images/{created['image_id']}")
+    image_response = client.get(f"/api/images/{image_id}")
     assert image_response.status_code == 200
     assert image_response.headers["content-type"].startswith("image/png")
     assert image_response.content == _PNG_1PX

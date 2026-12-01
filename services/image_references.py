@@ -9,6 +9,8 @@ import hashlib
 import logging
 from collections.abc import Iterable
 
+from services.image_validation import validate_data_url
+
 logger = logging.getLogger(__name__)
 _capability_cache: dict[tuple[str, str], bool] = {}
 
@@ -82,7 +84,8 @@ def get_or_create_image_id(db, canonical_url: str | None, created_by: str | None
     This function does not download/copy external images. For external URLs,
     it stores the URL as a reference only.
 
-    If alt_text is provided and the image doesn't have default_alt set,
+    Data URLs are validated and raise InvalidImageError if they are not an allowed
+    image. If alt_text is provided and the image doesn't have default_alt set,
     it will be synced to images.default_alt."""
     if not canonical_url:
         return None
@@ -90,6 +93,10 @@ def get_or_create_image_id(db, canonical_url: str | None, created_by: str | None
     src = str(canonical_url).strip()
     if not src:
         return None
+
+    if src.lower().startswith("data:"):
+        mime, image_payload = validate_data_url(src)
+        src = f"data:{mime};base64,{image_payload}"
 
     has_canonical_key = _probe_select(db, "images", "canonical_key")
     image_id = None

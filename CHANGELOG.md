@@ -16,9 +16,12 @@ This file starts from the change below; prior history is not backfilled.
 - A product-ownership request is approved at once when the product has no creator, has no editors and is not banned, so scraped products can be claimed.
 - Only admins and moderators can delete a product that has no creator.
 
+## [0.6.6] - 2026-11-30
+
 ### Security
 
 - Tightened permission checks when a submitted product already exists. Users without edit access get `409`.
+- Hardened image validation and serving. Product create and update no longer accept inline `data:` images; use `POST /api/images/upload`. Inline blog images must be JPEG, PNG, WebP or GIF.
 
 ## [0.6.5] - 2026-11-28
 
