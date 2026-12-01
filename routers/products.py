@@ -301,6 +301,7 @@ async def _enrich_manual_product_metadata(
         return
 
     scraper = None
+    scraped_image = None
     try:
         scraper = config["factory"](token)
         scraped_data = await scraper.scrape_url(source_url)
@@ -313,12 +314,11 @@ async def _enrich_manual_product_metadata(
             db_data["image_alt"] = scraped_data["image_alt"]
         if not product.description and scraped_data.get("description"):
             db_data["description"] = scraped_data["description"]
-        if not db_data.get("image_id") and scraped_data.get("image"):
-            db_data["image_id"] = get_or_create_image_id(
-                db,
-                scraped_data["image"],
-                alt_text=scraped_data.get("image_alt"),
-            )
+        if scraped_data.get("image"):
+            scraped_image = {
+                "url": scraped_data["image"],
+                "alt": scraped_data.get("image_alt"),
+            }
         if scraped_data.get("external_id"):
             db_data["external_id"] = scraped_data["external_id"]
         if scraped_data.get("source_rating"):
@@ -336,6 +336,8 @@ async def _enrich_manual_product_metadata(
             logger = logging.getLogger(__name__)
             logger.error("Exception closing scraper", exc_info=True)
             pass
+
+    return scraped_image
 
 
 def _prepare_product_filters(
@@ -1057,6 +1059,48 @@ def _resolve_source_for_url(db, source_url: str, *, allow_unsupported_domain: bo
     )
 
 
+def _find_matching_products(db, db_data: dict) -> list[dict]:
+    """Return existing products matching a submission, best match first.
+
+    Matches by (source, external_id), the most stable identity, then by source_url.
+    """
+    lookups = []
+    if db_data.get("external_id") and db_data.get("source"):
+        lookups.append({"source": db_data["source"], "external_id": db_data["external_id"]})
+    if db_data.get("source_url"):
+        lookups.append({"source_url": db_data["source_url"]})
+
+    matches: dict[str, dict] = {}
+    for filters in lookups:
+        query = db.table("products").select("*")
+        for column, value in filters.items():
+            query = query.eq(column, value)
+        response = query.limit(1).execute()
+        if response.data:
+            matches.setdefault(response.data[0]["id"], response.data[0])
+    return list(matches.values())
+
+
+def _ensure_can_resubmit(db, matches: list[dict], current_user: dict) -> None:
+    """Only a product's creator, its editors, moderators and admins may update it by resubmitting."""
+    if any(match.get("banned") for match in matches):
+        raise HTTPException(status_code=403, detail="Product is banned and cannot be resubmitted")
+    if current_user.get("role") in ("admin", "moderator"):
+        return
+    for match in matches:
+        if match.get("created_by") == current_user["id"]:
+            continue
+        editor = (
+            db.table("product_editors")
+            .select("user_id")
+            .eq("product_id", match["id"])
+            .eq("user_id", current_user["id"])
+            .execute()
+        )
+        if not editor.data:
+            raise HTTPException(status_code=409, detail="This product already exists.")
+
+
 @router.post("", response_model=ProductResponse, status_code=201)
 async def create_product(
     product: ProductCreate,
@@ -1066,7 +1110,8 @@ async def create_product(
     """Create a new product (authenticated users only).
 
     Validates product URL against supported sources and auto-assigns source name.
-    Supports upsert by URL: if product with same URL exists, updates it instead.
+    If a matching product exists, its creator, editors, moderators and admins update
+    it; anyone else receives 409. Resubmitting never grants edit access.
     Product owner is the creator (`created_by`). Additional collaborators are stored in
     `product_editors` and exposed as `editor_ids`.
     Security: Requires valid auth token; all users can create products.
@@ -1085,7 +1130,6 @@ async def create_product(
 
     # Map Pydantic model fields to database columns (use attributes to avoid alias issues)
     product_data = product.model_dump(exclude_unset=True)
-    image_id = _resolve_requested_image_id(db, product_data, created_by=current_user.get("id"))
     db_data = {
         "name": product.name,
         "description": product.description,
@@ -1099,51 +1143,32 @@ async def create_product(
     if image_payload and image_payload.get("alt") is not None:
         db_data["image_alt"] = image_payload.get("alt")
 
+    # Check permission before anything is written.
+    _ensure_can_resubmit(db, _find_matching_products(db, db_data), current_user)
+
     # Enrich metadata from source scrapers (best-effort)
-    await _enrich_manual_product_metadata(db, determined_source, source_url, product, db_data)
+    scraped_image = await _enrich_manual_product_metadata(
+        db, determined_source, source_url, product, db_data
+    )
+
+    # Enrichment can change external_id, so match and check again.
+    matches = _find_matching_products(db, db_data)
+    _ensure_can_resubmit(db, matches, current_user)
+    existing_product = matches[0] if matches else None
 
     # Maintain normalized image reference without changing API payload shape.
+    image_id = _resolve_requested_image_id(db, product_data, created_by=current_user.get("id"))
+    if image_id is None and scraped_image:
+        try:
+            image_id = get_or_create_image_id(
+                db, scraped_image["url"], alt_text=scraped_image["alt"]
+            )
+        except Exception as e:
+            logging.getLogger(__name__).exception(f"Failed to store scraped image: {e}")
     if image_id is not None:
         db_data["image_id"] = image_id
 
-    # Upsert behavior: resolve existing product by external_id first, then source_url.
-    # This prevents duplicate products from scrapers while allowing manual updates.
-    existing_product = None
-    # 1. Try external_id + source match first (most stable identity)
-    if db_data.get("external_id") and db_data.get("source"):
-        ext_resp = (
-            db.table("products")
-            .select("*")
-            .eq("source", db_data["source"])
-            .eq("external_id", db_data["external_id"])
-            .limit(1)
-            .execute()
-        )
-        if ext_resp.data:
-            existing_product = ext_resp.data[0]
-            logger = logging.getLogger(__name__)
-            logger.debug(
-                "[Dedupe] Matched product by external_id=%s", db_data["external_id"]
-            )
-    # 2. Fall back to source_url match
-    if not existing_product and db_data.get("source_url"):
-        url_resp = (
-            db.table("products")
-            .select("*")
-            .eq("source_url", db_data["source_url"])
-            .limit(1)
-            .execute()
-        )
-        if url_resp.data:
-            existing_product = url_resp.data[0]
-            logger = logging.getLogger(__name__)
-            logger.debug("[Dedupe] Matched product by source_url")
-
     if existing_product:
-        if existing_product.get("banned"):
-            raise HTTPException(
-                status_code=403, detail="Product is banned and cannot be resubmitted"
-            )
         manual_edit_metadata = _build_manual_edit_metadata(current_user.get("id"))
         # Build update data, excluding immutable fields like created_by
         update_data = {
@@ -1179,24 +1204,6 @@ async def create_product(
         # Normalize fields for API response
         _attach_product_image_url(result, db)
         result["external_id"] = result.get("external_id")
-
-        # Add current user as an editor collaborator if not already one and not the owner
-        existing_owner = (
-            db.table("product_editors")
-            .select("*")
-            .eq("product_id", product_id)
-            .eq("user_id", current_user["id"])
-            .execute()
-        )
-        if not existing_owner.data and current_user["id"] != result.get("created_by"):
-            import uuid
-
-            owner_data = {
-                "id": str(uuid.uuid4()),
-                "product_id": product_id,
-                "user_id": current_user["id"],
-            }
-            db.table("product_editors").insert(owner_data).execute()
 
         # Add editor_ids to response
         result["editor_ids"] = _get_product_editor_ids(
