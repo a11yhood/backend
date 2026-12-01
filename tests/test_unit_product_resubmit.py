@@ -172,6 +172,20 @@ async def test_permitted_users_update_without_gaining_editor_rows(user_id, role,
     assert db.writes == [("products", "update")]
 
 
+def test_external_id_match_comes_before_url_match():
+    by_url = _product(id="url-match", external_id="1")
+    by_external_id = _product(
+        id="id-match", external_id="42", source_url="https://github.com/example/moved"
+    )
+    db = _FakeDb([by_url, by_external_id])
+
+    matches = products_router._find_matching_products(
+        db, {"source": "GitHub", "external_id": "42", "source_url": URL}
+    )
+
+    assert [match["id"] for match in matches] == ["id-match", "url-match"]
+
+
 async def test_banned_product_cannot_be_resubmitted_even_by_admin():
     db = _FakeDb([_product(banned=True)])
 

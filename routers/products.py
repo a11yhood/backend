@@ -1164,7 +1164,7 @@ async def create_product(
                 db, scraped_image["url"], alt_text=scraped_image["alt"]
             )
         except Exception as e:
-            logging.getLogger(__name__).error(f"Failed to store scraped image: {e}")
+            logging.getLogger(__name__).exception(f"Failed to store scraped image: {e}")
     if image_id is not None:
         db_data["image_id"] = image_id
 
