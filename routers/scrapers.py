@@ -641,8 +641,7 @@ async def save_oauth_token(
     try:
         # Check if config exists, create if not
         logger.debug(f"Checking if oauth_configs exists for {platform}")
-        config_response = db.table("oauth_configs").select("*").eq("platform", platform).execute()
-        logger.debug(f"Config response: {config_response.data}")
+        config_response = db.table("oauth_configs").select("id").eq("platform", platform).execute()
 
         # Build update data with all provided fields
         update_data = {}
@@ -674,14 +673,37 @@ async def save_oauth_token(
                 "access_token": token_data.get("access_token"),
                 "refresh_token": token_data.get("refresh_token"),
             }
-            logger.debug(f"Inserting config data: {config_data}")
             db.table("oauth_configs").insert(config_data).execute()
 
         logger.info(f"Successfully saved token for {platform}")
         return {"message": f"Token saved for {platform}"}
     except Exception as e:
-        logger.error(f"Error saving token for {platform}: {str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Failed to save token: {str(e)}")
+        # Database errors can quote the rejected row, so record only the error type.
+        logger.error("Error saving token for %s: %s", platform, type(e).__name__)
+        raise HTTPException(status_code=500, detail="Failed to save token") from None
+
+
+# Only these stored columns may be sent to a client. Add new columns deliberately.
+_PUBLIC_OAUTH_FIELDS = (
+    "id",
+    "platform",
+    "client_id",
+    "redirect_uri",
+    "token_expires_at",
+    "created_at",
+    "updated_at",
+)
+
+
+def _oauth_config_status(config: dict) -> dict:
+    """Describe a stored OAuth config without exposing its secrets or tokens."""
+    return {
+        **{field: config.get(field) for field in _PUBLIC_OAUTH_FIELDS},
+        "has_client_secret": bool(config.get("client_secret")),
+        "has_access_token": bool(config.get("access_token")),
+        "has_refresh_token": bool(config.get("refresh_token")),
+        "is_authorized": bool(config.get("access_token")),
+    }
 
 
 @router.get("/oauth/{platform}/config")
@@ -690,23 +712,19 @@ async def get_oauth_config(
     current_user: dict = Depends(get_current_user),
     db=Depends(get_db),
 ):
-    """Get OAuth configuration for a specific platform (admin only)"""
+    """Get OAuth connection status for a platform (admin only).
+
+    Secrets and tokens are never returned; ``has_*`` flags report whether they are stored.
+    """
     if not current_user.get("role") == "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
 
-    # For admin users, return all fields including access_token and app_name
-    # (needed for platforms like Thingiverse that use Personal Access Tokens)
     response = db.table("oauth_configs").select("*").eq("platform", platform).execute()
 
     if not response.data:
         raise HTTPException(status_code=404, detail=f"No OAuth config found for {platform}")
 
-    config = response.data[0]
-
-    # Add has_access_token flag for convenience
-    has_token = bool(config.get("access_token"))
-
-    return {**config, "has_access_token": has_token}
+    return _oauth_config_status(response.data[0])
 
 
 @router.get("/oauth/ravelry/debug")
