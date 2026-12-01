@@ -475,17 +475,12 @@ PATCH /api/products/:id
 DELETE /api/products/:id
 ```
 
-**Permissions:** Admin only
+**Permissions:** The product's creator or editors, moderators, or admins. A product with no creator can only be deleted by a moderator or admin.
 
 **Parameters:**
 - `id`: Product ID
 
-**Response:**
-```json
-{
-  "success": true
-}
-```
+**Response:** `204 No Content`
 
 ### Delete Products by Source
 
@@ -1405,6 +1400,12 @@ Returns updated collection object.
 - **Canonical field:** `reason`
 - **Compatibility alias:** `message` (accepted on create; mirrored from `reason` in responses)
 - Clients should migrate to `reason` and treat `message` as deprecated compatibility only.
+
+### Product Ownership Request Semantics
+
+- Approval of `type=product-ownership` grants editor access by adding the requester to `product_editors`.
+- If the product has no creator and no editors and is not banned, the request is approved immediately: the response has `status: "approved"` and `reviewed_by: null`.
+- Otherwise it stays `pending` until an admin or moderator reviews it.
 
 ### Collection Ownership Request Semantics
 

@@ -1579,6 +1579,9 @@ async def delete_product(
 ):
     """Delete a product (owner/editor/admin/moderator).
 
+    Products with no creator can only be deleted by admins and moderators, because
+    anyone can become the editor of an unowned one.
+
     Note: Most related data (ratings, discussions, product_urls, etc.) will be
     automatically deleted via CASCADE. We explicitly handle a few tables that
     might not cascade properly.
@@ -1598,7 +1601,7 @@ async def delete_product(
     is_admin_or_moderator = role in ("admin", "moderator")
 
     is_editor = False
-    if not is_creator and not is_admin_or_moderator:
+    if not is_creator and not is_admin_or_moderator and product_row.get("created_by"):
         editors_check = (
             db.table("product_editors")
             .select("user_id")
