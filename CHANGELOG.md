@@ -11,6 +11,8 @@ This file starts from the change below; prior history is not backfilled.
 
 ## [Unreleased]
 
+## [0.6.7] - 2026-11-30
+
 ### Changed
 
 - A product-ownership request is approved at once when the product has no creator, has no editors and is not banned, so scraped products can be claimed.
