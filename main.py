@@ -341,7 +341,8 @@ async def add_security_headers(request: Request, call_next):
     # Enable XSS protection
     response.headers["X-XSS-Protection"] = "1; mode=block"
 
-    # Content Security Policy
+    # Content Security Policy. A route may set a stricter policy of its own.
+    route_csp = response.headers.get("Content-Security-Policy")
     # In dev mode, relax CSP to allow Swagger/ReDoc UI and other dev tools
     if settings.TEST_MODE:
         response.headers["Content-Security-Policy"] = (
@@ -364,6 +365,9 @@ async def add_security_headers(request: Request, call_next):
             "connect-src 'self' https://cdn.jsdelivr.net; "
             "frame-ancestors 'none'"
         )
+
+    if route_csp:
+        response.headers["Content-Security-Policy"] = route_csp
 
     # HSTS (only in production with HTTPS)
     if not settings.TEST_MODE:

@@ -1,20 +1,26 @@
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
+from pydantic_core import PydanticCustomError
 
 from models.product_urls import ProductUrlResponse
 from services.timestamps import ApiTimestamp, OptionalApiTimestamp
 
 
 def _validate_image_url_field(v: object) -> str | None:
-    """Accept an HTTP(S) URL or a base-64 data URL; reject anything else."""
+    """Accept an HTTP(S) URL or an API image path; reject anything else.
+
+    Inline image data must be sent to POST /api/images/upload instead.
+    """
     if v is None:
         return None
     s = str(v).strip()
     if not s:
         return None
-    # Allow data URLs produced by the image-upload endpoint
     if s.lower().startswith("data:"):
-        return s
+        raise PydanticCustomError(
+            "inline_image_not_allowed",
+            "Inline image data is not accepted. Upload the file to /api/images/upload.",
+        )
     # Allow canonical API-hosted image URLs.
     if s.startswith("/api/images/"):
         return s
