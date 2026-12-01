@@ -11,6 +11,10 @@ This file starts from the change below; prior history is not backfilled.
 
 ## [Unreleased]
 
+### Security
+
+- Tightened permission checks when a submitted product already exists. Users without edit access get `409`.
+
 ## [0.6.5] - 2026-11-28
 
 ### Fixed
