@@ -75,10 +75,10 @@ def test_product_image_input_accepts_references(url):
     assert ProductImageInput(url=url).url == url
 
 
-def _get_image(mime_type: str, content: bytes):
+def _get_image(mime_type: str, content: bytes, payload: str | None = None):
     row = {
         "canonical_url": None,
-        "image_data_base64": base64.b64encode(content).decode("ascii"),
+        "image_data_base64": payload or base64.b64encode(content).decode("ascii"),
         "mime_type": mime_type,
     }
     db = MagicMock()
@@ -102,6 +102,20 @@ def test_stored_image_is_served_with_restrictive_headers():
 @pytest.mark.parametrize("mime_type", ["text/html", "image/svg+xml"])
 def test_stored_non_raster_content_is_not_served(mime_type):
     assert _get_image(mime_type, b"<p>hello</p>").status_code == 404
+
+
+def test_line_wrapped_payload_is_served():
+    content = _image_bytes("PNG")
+    wrapped = base64.encodebytes(content).decode("ascii")
+
+    assert _get_image("image/png", content, wrapped).content == content
+
+
+def test_corrupted_payload_is_not_partially_served():
+    content = _image_bytes("PNG")
+    corrupted = "!!" + base64.b64encode(content).decode("ascii")
+
+    assert _get_image("image/png", content, corrupted).status_code == 500
 
 
 def test_other_routes_keep_the_default_policy():

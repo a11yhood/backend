@@ -128,7 +128,7 @@ def test_product_response_includes_image_identifiers(client, test_user, auth_hea
     assert "image_url" not in loaded
 
 
-def test_get_image_by_id_serves_uploaded_image_bytes(client, clean_database):
+def test_get_image_by_id_serves_stored_image_bytes(client, clean_database):
     data_url = f"data:image/png;base64,{base64.b64encode(_PNG_1PX).decode('ascii')}"
     image_id = get_or_create_image_id(clean_database, data_url)
 

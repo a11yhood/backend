@@ -423,7 +423,8 @@ async def get_image_by_id(
         if mime_type not in INLINE_MIME_TYPES:
             raise HTTPException(status_code=404, detail="Image payload not available.")
         try:
-            image_bytes = base64.b64decode(image_payload)
+            # Stored payloads may be line-wrapped; any other stray character means corruption.
+            image_bytes = base64.b64decode("".join(image_payload.split()), validate=True)
         except Exception as exc:
             raise HTTPException(status_code=500, detail="Image data is corrupted.") from exc
         return Response(
