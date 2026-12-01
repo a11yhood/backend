@@ -24,6 +24,7 @@ from starlette.responses import RedirectResponse
 from services.auth import ensure_moderator_or_admin, get_current_user
 from services.database import get_db
 from services.image_references import get_or_create_image_id
+from services.image_validation import INLINE_MIME_TYPES, normalize_mime_type
 from services.limiter import limiter
 
 logger = logging.getLogger(__name__)
@@ -418,7 +419,9 @@ async def get_image_by_id(
 
     image_payload = str(row.get("image_data_base64") or "").strip()
     if image_payload:
-        mime_type = str(row.get("mime_type") or "image/png").strip() or "image/png"
+        mime_type = normalize_mime_type(row.get("mime_type")) or "image/png"
+        if mime_type not in INLINE_MIME_TYPES:
+            raise HTTPException(status_code=404, detail="Image payload not available.")
         try:
             image_bytes = base64.b64decode(image_payload)
         except Exception as exc:
@@ -426,7 +429,10 @@ async def get_image_by_id(
         return Response(
             content=image_bytes,
             media_type=mime_type,
-            headers={"Cache-Control": "public, max-age=86400"},
+            headers={
+                "Cache-Control": "public, max-age=86400",
+                "Content-Security-Policy": "default-src 'none'; sandbox",
+            },
         )
 
     canonical_url = str(row.get("canonical_url") or "").strip()

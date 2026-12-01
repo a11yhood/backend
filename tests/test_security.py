@@ -48,7 +48,10 @@ def _sample_blog_payload(author_id: str, author_name: str, slug: str, published:
         "slug": slug,
         "content": "**secure** content with markdown",
         "excerpt": "Security blog excerpt",
-        "header_image": "data:image/png;base64,iVBORw0KGgo=",
+        "header_image": (
+            "data:image/png;base64,"
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        ),
         "header_image_alt": "Accessible header image",
         "author_id": author_uuid,
         "author_name": author_name,

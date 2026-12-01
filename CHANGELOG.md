@@ -11,6 +11,10 @@ This file starts from the change below; prior history is not backfilled.
 
 ## [Unreleased]
 
+### Security
+
+- Hardened image validation and serving. Product create and update no longer accept inline `data:` images; use `POST /api/images/upload`. Inline blog images must be JPEG, PNG, WebP or GIF.
+
 ## [0.6.5] - 2026-11-28
 
 ### Fixed
