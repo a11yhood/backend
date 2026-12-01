@@ -1404,7 +1404,7 @@ Returns updated collection object.
 ### Product Ownership Request Semantics
 
 - Approval of `type=product-ownership` grants editor access by adding the requester to `product_editors`.
-- If the product has no creator and no editors and is not banned, the request is approved immediately: the response has `status: "approved"` and no `reviewed_by`.
+- If the product has no creator and no editors and is not banned, the request is approved immediately: the response has `status: "approved"` and `reviewed_by: null`.
 - Otherwise it stays `pending` until an admin or moderator reviews it.
 
 ### Collection Ownership Request Semantics

@@ -122,6 +122,27 @@ def test_other_request_types_are_not_approved():
     assert db.rows["product_editors"] == []
 
 
+@pytest.mark.parametrize("failure", ["raises", "matches-nothing"])
+def test_grant_is_undone_when_the_approval_cannot_be_recorded(failure):
+    db = _FakeDb(_product())
+    if failure == "matches-nothing":
+        db.rows["user_requests"] = []
+    else:
+        original = db.table
+
+        def table(name):
+            if name == "user_requests":
+                raise RuntimeError("database unavailable")
+            return original(name)
+
+        db.table = table
+
+    result = requests_router._approve_if_unowned(db, dict(REQUEST))
+
+    assert result["status"] == "pending"
+    assert db.rows["product_editors"] == []
+
+
 async def test_editor_cannot_delete_a_product_without_creator(monkeypatch):
     db = _FakeDb(_product(), [{"product_id": "p1", "user_id": "claimant"}])
     monkeypatch.setattr(products_router, "_get_product_by_id", lambda *_: db.rows["products"][0])

@@ -376,13 +376,24 @@ def _approve_if_unowned(db, request_row: dict) -> dict:
     # Grant first, so a failure leaves the request pending for manual review.
     _grant_permission(db, request_row)
     now = datetime.now(UTC).isoformat()
-    updated = (
-        db.table("user_requests")
-        .update({"status": "approved", "reviewed_at": now, "updated_at": now})
-        .eq("id", request_row["id"])
-        .execute()
-    )
-    return updated.data[0] if updated.data else request_row
+    try:
+        updated = (
+            db.table("user_requests")
+            .update({"status": "approved", "reviewed_at": now, "updated_at": now})
+            .eq("id", request_row["id"])
+            .execute()
+        )
+        if updated.data:
+            return updated.data[0]
+        logging.error("Automatic approval matched no request: id=%s", request_row["id"])
+    except Exception:
+        logging.exception("Automatic approval failed: id=%s", request_row["id"])
+
+    # The approval was not recorded, so take back the access it would have granted.
+    db.table("product_editors").delete().eq("product_id", request_row["product_id"]).eq(
+        "user_id", request_row["user_id"]
+    ).execute()
+    return request_row
 
 
 @router.patch("/{request_id}", response_model=UserRequestResponse)

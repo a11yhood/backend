@@ -13,7 +13,7 @@ This file starts from the change below; prior history is not backfilled.
 
 ### Changed
 
-- A product-ownership request is approved at once when the product has no creator and no editors, so scraped products can be claimed.
+- A product-ownership request is approved at once when the product has no creator, has no editors and is not banned, so scraped products can be claimed.
 - Only admins and moderators can delete a product that has no creator.
 
 ### Security
