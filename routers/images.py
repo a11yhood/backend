@@ -16,6 +16,7 @@ import base64
 import io
 import logging
 from typing import Annotated
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel
@@ -393,6 +394,26 @@ async def upload_image(
     return ImageUploadResponse(image_id=image_id)
 
 
+def _is_safe_redirect_url(url: str) -> bool:
+    """Only absolute http(s) URLs with a host may be redirect targets.
+
+    Rejects `javascript:`, `data:`, scheme-relative (`//host`) and credentialed URLs,
+    and anything containing control characters.
+    """
+    if any(ord(char) < 32 or ord(char) == 127 or char == "\\" for char in url):
+        return False
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    return (
+        parsed.scheme.lower() in {"http", "https"}
+        and bool(parsed.hostname)
+        and not parsed.username
+        and not parsed.password
+    )
+
+
 @router.get("/{image_id}")
 @limiter.limit("240/minute")
 async def get_image_by_id(
@@ -438,6 +459,8 @@ async def get_image_by_id(
 
     canonical_url = str(row.get("canonical_url") or "").strip()
     if canonical_url:
+        if not _is_safe_redirect_url(canonical_url):
+            raise HTTPException(status_code=404, detail="Image payload not available.")
         return RedirectResponse(url=canonical_url, status_code=307)
 
     raise HTTPException(status_code=404, detail="Image payload not available.")

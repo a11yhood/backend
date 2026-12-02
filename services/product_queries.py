@@ -130,6 +130,16 @@ def prepare_product_filters(
     }
 
 
+def quote_filter_value(value: str) -> str:
+    """Quote a value for use inside a PostgREST `or=(...)` filter string.
+
+    Wrapping in double quotes keeps commas, parentheses and dots in a search term
+    from being read as filter syntax; backslashes and quotes are escaped.
+    """
+    escaped = str(value).replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
 def apply_product_filters(
     query,
     db,
@@ -152,9 +162,10 @@ def apply_product_filters(
 
     if filters.get("search"):
         search_term = filters["search"]
+        quoted_pattern = quote_filter_value(f"%{search_term}%")
         or_clauses = [
-            f"name.ilike.%{search_term}%",
-            f"description.ilike.%{search_term}%",
+            f"name.ilike.{quoted_pattern}",
+            f"description.ilike.{quoted_pattern}",
         ]
         tag_search_product_ids = search_tag_lookup(db, search_term) if db is not None else set()
         if tag_search_product_ids:

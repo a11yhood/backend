@@ -1,4 +1,4 @@
-"""Scenario coverage for public load-url product inquiry flow."""
+"""Scenario coverage for the load-url product inquiry flow."""
 
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -18,7 +18,9 @@ def _ensure_github_supported(db) -> None:
     db.table("supported_sources").insert({"domain": "github.com", "name": "Github"}).execute()
 
 
-def test_load_url_creates_product_when_missing(client, clean_database, monkeypatch):
+def test_load_url_creates_product_when_missing(
+    client, clean_database, test_user, auth_headers, monkeypatch
+):
     """When product is missing, load-url should fetch via adapter and create it."""
     from routers import scrapers as scraper_router
 
@@ -64,6 +66,7 @@ def test_load_url_creates_product_when_missing(client, clean_database, monkeypat
     response = client.post(
         "/api/scrapers/load-url",
         json={"url": "https://github.com/owner/repo?tab=readme"},
+        headers=auth_headers(test_user),
     )
 
     assert response.status_code == 200
@@ -75,7 +78,7 @@ def test_load_url_creates_product_when_missing(client, clean_database, monkeypat
 
 
 def test_load_url_returns_existing_product_without_refresh_if_complete(
-    client, clean_database, monkeypatch
+    client, clean_database, test_user, auth_headers, monkeypatch
 ):
     """When product exists and has a valid image URL, load-url should return database record only."""
     from routers import scrapers as scraper_router
@@ -113,7 +116,11 @@ def test_load_url_returns_existing_product_without_refresh_if_complete(
 
     monkeypatch.setattr(scraper_router, "GitHubSourceAdapter", ShouldNotBeCalledAdapter)
 
-    response = client.post("/api/scrapers/load-url", json={"url": "https://github.com/existing/complete"})
+    response = client.post(
+        "/api/scrapers/load-url",
+        json={"url": "https://github.com/existing/complete"},
+        headers=auth_headers(test_user),
+    )
 
     assert response.status_code == 200
     body = response.json()
@@ -123,7 +130,7 @@ def test_load_url_returns_existing_product_without_refresh_if_complete(
 
 
 def test_load_url_refreshes_missing_image_info_for_existing_product(
-    client, clean_database, monkeypatch
+    client, clean_database, test_user, auth_headers, monkeypatch
 ):
     """When product exists but image info is missing, load-url should refresh image fields."""
     from routers import scrapers as scraper_router
@@ -188,7 +195,9 @@ def test_load_url_refreshes_missing_image_info_for_existing_product(
 
     monkeypatch.setattr(scraper_router, "GitHubSourceAdapter", RefreshingGitHubAdapter)
 
-    response = client.post("/api/scrapers/load-url", json={"url": source_url})
+    response = client.post(
+        "/api/scrapers/load-url", json={"url": source_url}, headers=auth_headers(test_user)
+    )
 
     assert response.status_code == 200
     body = response.json()

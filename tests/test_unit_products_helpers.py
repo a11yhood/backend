@@ -125,7 +125,7 @@ def test_apply_product_filters_adds_expected_clauses():
     assert ("in", "source", ["Github"]) in query.calls
     assert (
         "or",
-        "name.ilike.%screen%,description.ilike.%screen%",
+        'name.ilike."%screen%",description.ilike."%screen%"',
     ) in query.calls
     assert ("eq", "created_by", "user-1") in query.calls
     assert ("eq", "banned", False) in query.calls
