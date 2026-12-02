@@ -76,7 +76,7 @@ async def main():
             token = os.getenv("GITHUB_TOKEN") or os.getenv("GITHUB_ACCESS_TOKEN")
 
         if token:
-            print(f"✓ Using GitHub token: {token[:20]}...")
+            print("✓ GitHub token configured")
         else:
             print("⚠️  No GitHub token configured (will be rate-limited to 60 requests/hour)")
 
@@ -107,7 +107,7 @@ async def main():
             print("Please configure Ravelry OAuth in the admin panel first")
             sys.exit(1)
 
-        print(f"✓ Using Ravelry token: {token[:20]}...")
+        print("✓ Ravelry token configured")
         scraper = RavelryScraper(supabase, token)
 
     elif platform == "thingiverse":
@@ -135,7 +135,7 @@ async def main():
             print("Please configure Thingiverse OAuth in the admin panel first")
             sys.exit(1)
 
-        print(f"✓ Using Thingiverse token: {token[:20]}...")
+        print("✓ Thingiverse token configured")
         scraper = ThingiverseScraper(supabase, token)
 
     # Run scraper
