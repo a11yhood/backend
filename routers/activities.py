@@ -88,6 +88,10 @@ async def log_user_activity(
     return normalize_timestamp_fields(result)
 
 
+def _can_view_all_activities(current_user: dict) -> bool:
+    return current_user.get("role") in {"admin", "moderator"}
+
+
 @router.get("", response_model=list[UserActivityResponse])
 async def get_activities(
     user_id: str | None = None,
@@ -96,9 +100,19 @@ async def get_activities(
     limit: int = Query(50, le=100),
     offset: int = Query(0, ge=0),
     db=Depends(get_db),
+    current_user: dict = Depends(get_current_user),
 ):
-    """Get activities with optional filters"""
+    """Get activities with optional filters.
+
+    Sign-in required. Admins and moderators may read anyone's activities;
+    everyone else sees only their own.
+    """
     query = db.table("user_activities").select("*")
+
+    if not _can_view_all_activities(current_user):
+        if user_id and user_id != current_user["id"]:
+            raise HTTPException(status_code=403, detail="You can only view your own activities")
+        user_id = current_user["id"]
 
     if user_id:
         query = query.eq("user_id", user_id)
@@ -126,14 +140,18 @@ async def get_activities(
 async def get_activity(
     activity_id: str,
     db=Depends(get_db),
+    current_user: dict = Depends(get_current_user),
 ):
-    """Get a specific activity by ID"""
+    """Get a specific activity by ID (own activities only, unless admin or moderator)."""
     response = db.table("user_activities").select("*").eq("id", activity_id).execute()
 
     if not response.data:
         raise HTTPException(status_code=404, detail="Activity not found")
 
     activity = response.data[0]
+    if not _can_view_all_activities(current_user) and activity.get("user_id") != current_user["id"]:
+        # Same answer as a missing activity, so IDs can't be probed.
+        raise HTTPException(status_code=404, detail="Activity not found")
     if "activity_metadata" in activity:
         activity["metadata"] = activity.pop("activity_metadata")
 

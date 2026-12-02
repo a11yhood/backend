@@ -323,17 +323,21 @@ def test_moderator_can_approve_ownership_request(
     assert data["reviewed_at"] is not None
 
 
-def test_moderator_can_reject_request(client, test_user, test_moderator, auth_headers):
-    """Test that moderators can reject requests"""
-    # User creates request
+def test_moderator_can_reject_product_request(
+    client, test_user, test_moderator, test_product, auth_headers
+):
+    """Moderators can reject product-ownership requests"""
     create_response = client.post(
         "/api/requests/",
-        json={"type": "moderator", "reason": "I want to help"},
+        json={
+            "type": "product-ownership",
+            "product_id": test_product["id"],
+            "reason": "I want to help",
+        },
         headers=auth_headers(test_user),
     )
     request_id = create_response.json()["id"]
 
-    # Moderator rejects the request
     response = client.patch(
         f"/api/requests/{request_id}",
         json={"status": "rejected"},
@@ -341,9 +345,25 @@ def test_moderator_can_reject_request(client, test_user, test_moderator, auth_he
     )
 
     assert response.status_code == 200
-    data = response.json()
-    assert data["status"] == "rejected"
-    assert data["reviewed_by"] == test_moderator["id"]
+    assert response.json()["status"] == "rejected"
+
+
+def test_moderator_cannot_review_role_requests(client, test_user, test_moderator, auth_headers):
+    """Only admins review requests for a role, whether approving or rejecting"""
+    create_response = client.post(
+        "/api/requests/",
+        json={"type": "moderator", "reason": "I want to help"},
+        headers=auth_headers(test_user),
+    )
+    request_id = create_response.json()["id"]
+
+    for status in ("approved", "rejected"):
+        response = client.patch(
+            f"/api/requests/{request_id}",
+            json={"status": status},
+            headers=auth_headers(test_moderator),
+        )
+        assert response.status_code == 403
 
 
 def test_admin_can_approve_moderator_request(

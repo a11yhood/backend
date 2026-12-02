@@ -647,6 +647,13 @@ async def get_tags(
     - Optional limit (up to 1000); omit limit to return all.
     - include_banned: set to true to include banned products (requires admin/moderator role).
     """
+    # Check the role before any query runs, so banned products are never read for others.
+    if include_banned and (not current_user or current_user.get("role") not in {"admin", "moderator"}):
+        raise HTTPException(
+            status_code=403,
+            detail="Moderator or admin role required to view banned products",
+        )
+
     try:
         # Try optimized RPC function first
         source_values = set(_normalize_list(source) + _normalize_list(sources))
@@ -687,13 +694,7 @@ async def get_tags(
             product_query = product_query.gte("source_last_updated", updated_since)
 
         # Handle banned products
-        if include_banned:
-            if not current_user or current_user.get("role") not in {"admin", "moderator"}:
-                raise HTTPException(
-                    status_code=403,
-                    detail="Moderator or admin role required to view banned products",
-                )
-        else:
+        if not include_banned:
             product_query = product_query.eq("banned", False)
 
         product_resp = product_query.execute()

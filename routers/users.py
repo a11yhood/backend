@@ -248,23 +248,33 @@ async def get_current_user_profile(
 @router.get(
     "/{identifier}", response_model=PublicUserAccountResponse, response_model_by_alias=False
 )
-async def get_user_account(identifier: str, db=Depends(get_db)):
-    """Get user account by username."""
+async def get_user_account(
+    identifier: str,
+    db=Depends(get_db),
+    current_user: dict | None = Depends(get_current_user_optional),
+):
+    """Get user account by username or id.
+
+    Email and preferences are returned only to the user themselves and to admins.
+    """
     user = _get_user_by_identifier(db, identifier)
     role = user.get("role", "user")
     username_display = user.get("username", "")
+    can_see_private = bool(current_user) and (
+        current_user.get("role") == "admin" or current_user.get("id") == user.get("id")
+    )
     return PublicUserAccountResponse(
         id=user.get("id"),
         username=username_display,
         username_display=username_display,
         avatar_url=user.get("avatar_url"),
-        email=user.get("email"),
+        email=user.get("email") if can_see_private else None,
         role=role,
         display_name=user.get("display_name"),
         bio=user.get("bio"),
         location=user.get("location"),
         website=user.get("website"),
-        preferences=user.get("preferences"),
+        preferences=user.get("preferences") if can_see_private else None,
         created_at=user.get("created_at"),
         updated_at=user.get("updated_at"),
         joined_at=user.get("joined_at"),
