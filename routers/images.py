@@ -400,7 +400,7 @@ def _is_safe_redirect_url(url: str) -> bool:
     Rejects `javascript:`, `data:`, scheme-relative (`//host`) and credentialed URLs,
     and anything containing control characters.
     """
-    if any(ord(char) < 32 or char in "\\" for char in url):
+    if any(ord(char) < 32 or ord(char) == 127 or char == "\\" for char in url):
         return False
     try:
         parsed = urlparse(url)

@@ -18,7 +18,7 @@ This file starts from the change below; prior history is not backfilled.
 - `GET /api/images/{id}` redirects only to http(s) addresses; anything else returns `404`.
 - `POST /api/scrapers/load-url` requires sign-in and is rate limited (20 per minute per address), and only addresses on GitHub, Ravelry and Thingiverse themselves are recognized.
 - Scheduler and dev-test secrets are compared in constant time.
-- New migration `20261202_tighten_rls_policies.sql` removes policies that were broader than the backend needs. It has not been applied; run it deliberately.
+- New migration `20261202_tighten_rls_policies.sql` removes policies that were broader than the backend needs. It is applied with `pixi run apply-migrations-prod`; it has not been applied yet, and that command runs every pending migration, so apply it deliberately.
 
 ## [0.6.8] - 2026-12-02
 

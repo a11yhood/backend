@@ -168,6 +168,7 @@ def test_external_image_urls_redirect(url):
         "/\\evil.example/a.png",
         "https://user:pw@example.com/a.png",
         "https://example.com/a\r\nSet-Cookie: x=1",
+        "https://example.com/a\x7f.png",
         "ftp://example.com/a.png",
     ],
 )
