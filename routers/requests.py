@@ -323,6 +323,9 @@ def create_user_request(
     return _to_response_row(created_request)
 
 
+ROLE_REQUEST_TYPES = {"admin", "moderator"}
+
+
 def _can_review_request(current_user: dict, request_data: dict, db) -> bool:
     user_role = current_user.get("role", "user")
     if user_role in ["admin", "moderator"]:
@@ -426,11 +429,15 @@ def update_user_request(
 
     user_role = current_user.get("role", "user")
 
-    # Only admins can approve requests that grant the 'admin' role.
-    if update.status == 'approved' and request_data.get('type') == 'admin' and user_role != 'admin':
-        raise HTTPException(status_code=403, detail="Only admins can approve admin-role requests")
+    # Role requests are decided by admins only (approve or reject); moderators can't
+    # grant roles and shouldn't be able to dismiss requests for them either.
+    if request_data.get("type") in ROLE_REQUEST_TYPES and user_role != "admin":
+        raise HTTPException(status_code=403, detail="Only admins can review role requests")
 
-    # Update the request
+    # A request is decided once.
+    if request_data.get("status") != "pending":
+        raise HTTPException(status_code=409, detail="Request has already been reviewed")
+
     now = datetime.now(UTC)
     update_data = {
         "status": update.status,
@@ -439,14 +446,33 @@ def update_user_request(
         "updated_at": now.isoformat(),
     }
 
-    response = db.table("user_requests").update(update_data).eq("id", request_id).execute()
+    # Claim the request first, only while it is still pending, so two reviewers
+    # can't both decide it and a rejection can never be followed by a grant.
+    response = (
+        db.table("user_requests")
+        .update(update_data)
+        .eq("id", request_id)
+        .eq("status", "pending")
+        .execute()
+    )
 
     if not response.data:
-        raise HTTPException(status_code=500, detail="Failed to update request")
+        raise HTTPException(status_code=409, detail="Request has already been reviewed")
 
-    # If approved, grant the requested permission
     if update.status == "approved":
-        _grant_permission(db, request_data, reviewer_id=current_user["id"])
+        try:
+            _grant_permission(db, request_data, reviewer_id=current_user["id"])
+        except Exception:
+            # Nothing was granted, so put the request back for another attempt.
+            db.table("user_requests").update(
+                {
+                    "status": "pending",
+                    "reviewed_by": None,
+                    "reviewed_at": None,
+                    "updated_at": datetime.now(UTC).isoformat(),
+                }
+            ).eq("id", request_id).execute()
+            raise
 
     updated_request = response.data[0]
     updated_request = (

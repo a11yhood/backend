@@ -11,6 +11,10 @@ This file starts from the change below; prior history is not backfilled.
 
 ## [Unreleased]
 
+### Security
+
+- Tightened access checks. `GET /api/users/{identifier}` returns email and preferences only to the user themselves and admins. `GET /api/activities` requires sign-in and shows regular users only their own activities. `GET /api/products/tags?include_banned=true` checks the caller's role before reading anything. Reviewing a request now works only once while it is pending (`409` otherwise), and only admins can review admin and moderator role requests.
+
 ## [0.6.8] - 2026-12-02
 
 ### Security
