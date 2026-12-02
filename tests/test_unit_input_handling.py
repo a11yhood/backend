@@ -10,6 +10,7 @@ from main import app
 from routers import dev as dev_router
 from routers import scrapers as scrapers_router
 from services import dev_mode
+from services.auth import get_current_user
 from services.database import get_db
 from services.product_queries import apply_product_filters, quote_filter_value
 
@@ -109,9 +110,21 @@ def test_lookalike_urls_are_rejected(url):
     assert parse(url) is None
 
 
+def test_load_url_requires_sign_in():
+    db = MagicMock()
+    app.dependency_overrides[get_db] = lambda: db
+    try:
+        response = TestClient(app).post("/api/scrapers/load-url", json={"url": "https://github.com/a/b"})
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+    assert response.status_code in (401, 403)
+    db.table.assert_not_called()
+
+
 def test_load_url_is_rate_limited():
     db = MagicMock()
     app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_current_user] = lambda: {"id": "u1", "role": "user"}
     try:
         client = TestClient(app)
         statuses = [
@@ -119,6 +132,7 @@ def test_load_url_is_rate_limited():
         ]
     finally:
         app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_current_user, None)
     assert 429 in statuses
     assert statuses[0] == 400
 

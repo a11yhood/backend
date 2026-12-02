@@ -8,9 +8,13 @@ import pytest
 pytestmark = pytest.mark.integration
 
 
-def test_load_url_blocks_unsupported_domain(client):
-    """Public load-url should reject domains not in supported_sources."""
-    response = client.post("/api/scrapers/load-url", json={"url": "https://example.com/widget"})
+def test_load_url_blocks_unsupported_domain(client, test_user, auth_headers):
+    """load-url should reject domains not in supported_sources."""
+    response = client.post(
+        "/api/scrapers/load-url",
+        json={"url": "https://example.com/widget"},
+        headers=auth_headers(test_user),
+    )
 
     assert response.status_code == 400  # Endpoint returns 400 for unsupported domain
     # The error will be in the detail or validation error format
@@ -42,7 +46,11 @@ def test_source_domain_request_approval_adds_source_and_allows_validation(
     )
     assert len(sources.data) == 1
 
-    load = client.post("/api/scrapers/load-url", json={"url": "https://example.com/widget"})
+    load = client.post(
+        "/api/scrapers/load-url",
+        json={"url": "https://example.com/widget"},
+        headers=auth_headers(test_user),
+    )
     assert load.status_code == 200
     load_body = load.json()
     assert load_body.get("success") is False

@@ -324,12 +324,13 @@ async def load_url(
     request: Request,
     payload: LoadUrlRequest,
     db=Depends(get_db),
+    current_user: dict = Depends(get_current_user),
 ) -> dict:
     """
     Check if a product with this URL exists in the database.
     If it exists, return it.
     If it doesn't exist, scrape it, save it to the database, and return it.
-    No auth required - used by public submission form.
+    Sign-in required (used by the product submission form) and rate limited.
     Validates URL against supported sources before processing.
     """
     url = payload.url
