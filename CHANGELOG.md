@@ -11,6 +11,8 @@ This file starts from the change below; prior history is not backfilled.
 
 ## [Unreleased]
 
+## [0.6.8] - 2026-12-02
+
 ### Security
 
 - Tightened handling of stored OAuth credentials. `GET /api/scrapers/oauth/{platform}/config` now returns connection status only (`has_client_secret`, `has_access_token`, `has_refresh_token`, `is_authorized`) in place of secret and token values. Release together with the matching frontend.
