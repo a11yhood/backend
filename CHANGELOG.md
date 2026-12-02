@@ -14,6 +14,11 @@ This file starts from the change below; prior history is not backfilled.
 ### Security
 
 - Tightened access checks. `GET /api/users/{identifier}` returns email and preferences only to the user themselves and admins. `GET /api/activities` requires sign-in and shows regular users only their own activities. `GET /api/products/tags?include_banned=true` checks the caller's role before reading anything. Reviewing a request now works only once while it is pending (`409` otherwise), and only admins can review admin and moderator role requests.
+- Product search terms are quoted before they reach the database filter, so punctuation in a search no longer changes the query.
+- `GET /api/images/{id}` redirects only to http(s) addresses; anything else returns `404`.
+- `POST /api/scrapers/load-url` is rate limited (20 per minute per address), and only addresses on GitHub, Ravelry and Thingiverse themselves are recognized.
+- Scheduler and dev-test secrets are compared in constant time.
+- New migration `20261202_tighten_rls_policies.sql` removes policies that were broader than the backend needs. It has not been applied; run it deliberately.
 
 ## [0.6.8] - 2026-12-02
 

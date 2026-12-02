@@ -1,10 +1,12 @@
+import hmac
 import logging
 import os
 import re
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlparse
 
 import httpx
-from fastapi import APIRouter, BackgroundTasks, Body, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from models.scrapers import (
@@ -27,6 +29,7 @@ from services.auth import get_current_user
 from services.database import get_db
 from services.id_generator import normalize_to_snake_case
 from services.image_references import get_or_create_image_id, resolve_image_value
+from services.limiter import limiter
 from services.scrapers import ScraperOAuth, ScraperService
 from services.sources import extract_domain, find_source_for_domain
 from supabase import Client
@@ -109,7 +112,7 @@ def _require_cron_secret(authorization: str | None) -> None:
         )
 
     expected = f"Bearer {secret}"
-    if authorization != expected:
+    if not hmac.compare_digest((authorization or "").encode("utf-8"), expected.encode("utf-8")):
         raise HTTPException(status_code=401, detail="Invalid cron authorization")
 
 
@@ -271,9 +274,55 @@ async def run_scraper_from_cron(
     }
 
 
+_GITHUB_NAME = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+
+def parse_minimal_candidate(raw_url: str) -> tuple[str, str, dict] | None:
+    """Recognize a GitHub, Ravelry or Thingiverse product URL.
+
+    The host must be the site itself, so a supported URL placed in another
+    site's query string or path doesn't match.
+    """
+    try:
+        parsed = urlparse(raw_url.strip())
+        port = parsed.port
+    except ValueError:
+        return None
+    if parsed.scheme.lower() not in {"http", "https"} or parsed.username or parsed.password:
+        return None
+    if port not in (None, 80, 443):
+        return None
+
+    host = (parsed.hostname or "").lower()
+    segments = [segment for segment in parsed.path.split("/") if segment]
+
+    if host in {"github.com", "www.github.com"} and len(segments) >= 2:
+        owner = segments[0]
+        repo = segments[1].removesuffix(".git")
+        if _GITHUB_NAME.match(owner) and _GITHUB_NAME.match(repo):
+            canonical = f"https://github.com/{owner}/{repo}"
+            return "github", canonical, {"source_url": canonical}
+
+    if host in {"ravelry.com", "www.ravelry.com"} and segments[:2] == ["patterns", "library"]:
+        if len(segments) >= 3:
+            permalink = segments[2]
+            canonical = f"https://www.ravelry.com/patterns/library/{permalink}"
+            return "ravelry", canonical, {"id": permalink, "source_url": canonical}
+
+    if host in {"thingiverse.com", "www.thingiverse.com"} and segments:
+        thing = re.fullmatch(r"thing:(\d+)", segments[0])
+        if thing:
+            canonical = f"https://www.thingiverse.com/thing:{thing.group(1)}"
+            return "thingiverse", canonical, {"id": thing.group(1), "source_url": canonical}
+
+    return None
+
+
 @router.post("/load-url")
+@limiter.limit("20/minute")
 async def load_url(
-    request: LoadUrlRequest,
+    request: Request,
+    payload: LoadUrlRequest,
     db=Depends(get_db),
 ) -> dict:
     """
@@ -283,7 +332,7 @@ async def load_url(
     No auth required - used by public submission form.
     Validates URL against supported sources before processing.
     """
-    url = request.url
+    url = payload.url
     if not url:
         raise HTTPException(status_code=400, detail="URL is required")
 
@@ -338,34 +387,6 @@ async def load_url(
                 return (response.data[0] or {}).get("access_token")
         except Exception:
             return None
-        return None
-
-    def parse_minimal_candidate(raw_url: str) -> tuple[str, str, dict] | None:
-        value = raw_url.strip()
-
-        github_match = re.search(r"https?://(?:www\.)?github\.com/([^/]+)/([^/?#]+)", value, re.I)
-        if github_match:
-            owner = github_match.group(1)
-            repo = github_match.group(2).removesuffix(".git")
-            canonical = f"https://github.com/{owner}/{repo}"
-            return "github", canonical, {"source_url": canonical}
-
-        ravelry_match = re.search(
-            r"https?://(?:www\.)?ravelry\.com/patterns/library/([^/?#]+)", value, re.I
-        )
-        if ravelry_match:
-            permalink = ravelry_match.group(1)
-            canonical = f"https://www.ravelry.com/patterns/library/{permalink}"
-            return "ravelry", canonical, {"id": permalink, "source_url": canonical}
-
-        thingiverse_match = re.search(
-            r"https?://(?:www\.)?thingiverse\.com/thing:(\d+)", value, re.I
-        )
-        if thingiverse_match:
-            thing_id = thingiverse_match.group(1)
-            canonical = f"https://www.thingiverse.com/thing:{thing_id}"
-            return "thingiverse", canonical, {"id": thing_id, "source_url": canonical}
-
         return None
 
     async def build_adapter(source_key: str):

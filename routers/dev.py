@@ -8,6 +8,7 @@ Provides:
 - GET /api/test/seed-manifest - stable seeded IDs for frontend integration tests
 """
 
+import hmac
 import os
 import uuid
 
@@ -74,7 +75,9 @@ def _require_dev_test_auth_secret(x_test_auth_secret: str | None):
             detail="DEV_TEST_AUTH_SECRET must be configured for non-local test auth",
         )
 
-    if configured_secret and x_test_auth_secret != configured_secret:
+    if configured_secret and not hmac.compare_digest(
+        (x_test_auth_secret or "").encode("utf-8"), configured_secret.encode("utf-8")
+    ):
         raise HTTPException(status_code=403, detail="Invalid test auth secret")
 
 

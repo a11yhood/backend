@@ -527,11 +527,7 @@
   ALTER TABLE supported_sources ENABLE ROW LEVEL SECURITY;
   ALTER TABLE valid_categories ENABLE ROW LEVEL SECURITY;
 
-  -- Users: Everyone can read, users can update their own profile
-  CREATE POLICY "Users are viewable by everyone" 
-    ON users FOR SELECT 
-    USING (true);
-
+  -- Users: readable by self or admin only (users_select_self_or_admin, above); users update their own profile
   CREATE POLICY "Users can update own profile" 
     ON users FOR UPDATE 
     USING (auth.uid() = id);
@@ -687,18 +683,14 @@
       EXISTS (SELECT 1 FROM users WHERE id = auth.uid() AND role IN ('admin', 'moderator'))
     );
 
-  CREATE POLICY "System can create user activities" 
-    ON user_activities FOR INSERT 
-    WITH CHECK (true);
+  -- Activities are written by the backend (service role bypasses RLS); no INSERT policy.
 
   -- Scraping Logs: Admins only
   CREATE POLICY "Admins can view scraping logs" 
     ON scraping_logs FOR SELECT 
     USING (EXISTS (SELECT 1 FROM users WHERE id = auth.uid() AND role IN ('admin', 'moderator')));
 
-  CREATE POLICY "System can create scraping logs" 
-    ON scraping_logs FOR INSERT 
-    WITH CHECK (true);
+  -- Scraping logs are written by the backend (service role bypasses RLS); no INSERT policy.
 
   -- User Requests: Users can view their own, admins can view all
   CREATE POLICY "Users can view own requests and admins can view all" 
@@ -744,10 +736,7 @@
     ON product_urls FOR DELETE
     USING (auth.uid() = created_by);
 
-  -- OAuth Configs
-  CREATE POLICY "Admins can view oauth configs" 
-    ON oauth_configs FOR SELECT 
-    USING (EXISTS (SELECT 1 FROM users WHERE id = auth.uid() AND role IN ('admin', 'moderator')));
+  -- OAuth Configs: no client policy; only the backend (service role) reads credentials.
 
   -- Scraper Search Terms: authenticated users can read, admins can manage
   CREATE POLICY "Authenticated users can view scraper search terms"
@@ -792,11 +781,11 @@
 
   CREATE POLICY "Users can update their own images" 
     ON storage.objects FOR UPDATE 
-    USING (bucket_id = 'product-images' AND auth.role() = 'authenticated');
+    USING (bucket_id = 'product-images' AND owner = auth.uid());
 
   CREATE POLICY "Users can delete their own images" 
     ON storage.objects FOR DELETE 
-    USING (bucket_id = 'product-images' AND auth.role() = 'authenticated');
+    USING (bucket_id = 'product-images' AND owner = auth.uid());
 
   -- ============================================================================
   -- HELPER FUNCTIONS
