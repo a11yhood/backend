@@ -11,6 +11,8 @@ This file starts from the change below; prior history is not backfilled.
 
 ## [Unreleased]
 
+## [0.6.11] - 2026-12-03
+
 ### Added
 
 - `GET /api/scrapers/available` (admins and moderators) lists the scrapers the backend can run, how each authenticates (`requires_oauth`, `oauth_optional`) and whether it is currently authorized (`is_authorized`, never the token). Scrapers are now defined once in `services/scraper_registry.py`; the trigger and cron endpoints read from it.
