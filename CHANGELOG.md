@@ -15,6 +15,10 @@ This file starts from the change below; prior history is not backfilled.
 
 - `GET /api/scrapers/available` (admins and moderators) lists the scrapers the backend can run, how each authenticates (`requires_oauth`, `oauth_optional`) and whether it is currently authorized (`is_authorized`, never the token). Scrapers are now defined once in `services/scraper_registry.py`; the trigger and cron endpoints read from it.
 
+### Changed
+
+- `POST /api/scrapers/oauth/{platform}/callback` no longer accepts the authorization code as a `code` query parameter; send it as `{"code": "..."}` in the JSON body. Requires frontend 0.6.6 or later.
+
 ## [0.6.10] - 2026-12-02
 
 ### Security

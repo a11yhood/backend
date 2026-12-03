@@ -223,14 +223,14 @@ def test_update_oauth_config_not_found(admin_client):
 
 
 def test_oauth_callback_platform_not_configured(admin_client):
-    response = admin_client.post("/api/scrapers/oauth/thingiverse/callback?code=test_code")
+    response = admin_client.post("/api/scrapers/oauth/thingiverse/callback", json={"code": "test_code"})
 
     assert response.status_code == 404
     assert "OAuth config not found" in response.json()["detail"]
 
 
 def test_oauth_callback_unsupported_platform(admin_client):
-    response = admin_client.post("/api/scrapers/oauth/unsupported/callback?code=test_code")
+    response = admin_client.post("/api/scrapers/oauth/unsupported/callback", json={"code": "test_code"})
 
     # Unsupported platforms cannot have persisted configs because oauth_configs
     # is constrained to known platform values in the real Supabase schema.
@@ -240,7 +240,7 @@ def test_oauth_callback_unsupported_platform(admin_client):
 
 def test_oauth_callback_requires_admin(auth_client):
     """Test that non-admin users cannot handle OAuth callbacks"""
-    response = auth_client.post("/api/scrapers/oauth/ravelry/callback?code=test_code")
+    response = auth_client.post("/api/scrapers/oauth/ravelry/callback", json={"code": "test_code"})
 
     assert response.status_code == 403
 

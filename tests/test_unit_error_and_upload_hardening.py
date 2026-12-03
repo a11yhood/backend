@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from starlette.datastructures import UploadFile
 
 import main as main_module
+import routers.scrapers as scrapers
 from main import app
 from routers.images import MAX_UPLOAD_BYTES
 from routers.users import ProfileUpdate, UserAccountCreate
@@ -17,8 +18,6 @@ from services.auth import get_current_user
 from services.database import get_db
 from services.http_errors import server_error
 from services.sanitizer import sanitize_url
-
-import routers.scrapers as scrapers
 
 pytestmark = pytest.mark.unit
 
@@ -202,10 +201,10 @@ def test_oauth_code_is_accepted_in_a_json_body(monkeypatch):
     assert seen["code"] == "from-body"
 
 
-def test_oauth_code_in_query_still_works_for_older_clients(monkeypatch):
+def test_oauth_code_in_query_is_not_accepted(monkeypatch):
     response, seen = _callback(monkeypatch, params={"code": "from-query"})
-    assert response.status_code == 200
-    assert seen["code"] == "from-query"
+    assert response.status_code == 422
+    assert seen == {}
 
 
 def test_oauth_callback_needs_a_code(monkeypatch):
