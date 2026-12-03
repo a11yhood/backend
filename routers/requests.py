@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, model_validator
 from config import get_settings
 from services.auth import get_current_user
 from services.database import get_db, wait_for_row_visibility
+from services.http_errors import server_error
 from services.sources import extract_domain
 from services.supported_sources_cache import invalidate_supported_sources_cache
 from services.timestamps import ApiTimestamp, OptionalApiTimestamp
@@ -204,9 +205,7 @@ def create_user_request(
                     domain = line.split(":", 1)[1].strip().lower()
                     break
         except Exception as e:
-            raise HTTPException(
-                status_code=400, detail=f"Error parsing domain from reason: {str(e)}"
-            )
+            raise server_error("Error parsing domain from reason", e, status_code=400)
 
         if not domain:
             raise HTTPException(
@@ -222,7 +221,7 @@ def create_user_request(
         except HTTPException:
             raise
         except Exception as e:
-            raise HTTPException(status_code=400, detail=f"Domain validation error: {str(e)}")
+            raise server_error("Domain validation error", e, status_code=400)
 
     # Check if user already has a pending request of this type
     existing_query = (
@@ -300,16 +299,13 @@ def create_user_request(
                     response = db.table("user_requests").insert(request_data).execute()
                 except Exception as retry_exc:
                     logger.error(f"Error creating user request after user rehydrate: {retry_exc}", exc_info=True)
-                    raise HTTPException(
-                        status_code=500,
-                        detail=f"Failed to create request: {str(retry_exc)}",
-                    )
+                    raise server_error("Failed to create request", retry_exc, status_code=500)
             else:
                 logger.error(f"Error creating user request: {message}", exc_info=True)
-                raise HTTPException(status_code=500, detail=f"Failed to create request: {message}")
+                raise HTTPException(status_code=500, detail="Failed to create request")
         else:
             logger.error(f"Error creating user request: {message}", exc_info=True)
-            raise HTTPException(status_code=500, detail=f"Failed to create request: {message}")
+            raise HTTPException(status_code=500, detail="Failed to create request")
 
     if not response.data:
         raise HTTPException(status_code=500, detail="Failed to create request")

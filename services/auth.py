@@ -16,6 +16,7 @@ from fastapi import Depends, Header, HTTPException
 
 from config import load_settings_from_env
 from services.database import get_db, verify_token
+from services.http_errors import server_error
 from services.security_logger import log_auth_failure
 
 logger = logging.getLogger(__name__)
@@ -421,9 +422,7 @@ async def get_current_user(
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(
-            status_code=401, detail=f"Authentication normalization failed: {str(e)}"
-        )
+        raise server_error("Authentication normalization failed", e, status_code=401)
 
 
 async def get_current_user_optional(

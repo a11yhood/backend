@@ -24,6 +24,7 @@ from models.collections import (
 )
 from services.auth import get_current_user, get_current_user_optional
 from services.database import get_db, wait_for_row_visibility
+from services.http_errors import server_error
 from services.id_generator import generate_id_with_uniqueness_check
 from services.product_queries import fetch_filtered_product_ids, prepare_product_filters
 from services.ratings import compute_display_rating
@@ -410,10 +411,7 @@ async def create_collection_from_search(
         if isinstance(exc, HTTPException):
             raise exc
 
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to populate collection from search: {str(exc)}",
-        )
+        raise server_error("Failed to populate collection from search", exc, status_code=500)
 
     # Return canonical response assembled from junction table data
     return _get_collection_with_products(db, collection_id)

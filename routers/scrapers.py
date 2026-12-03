@@ -25,8 +25,9 @@ from scrapers.core.thingiverse_adapter import ThingiverseSourceAdapter
 from scrapers.github import GitHubScraper
 from scrapers.ravelry import RavelryScraper
 from scrapers.thingiverse import ThingiverseScraper
-from services.auth import get_current_user
+from services.auth import ensure_moderator_or_admin, get_current_user
 from services.database import get_db
+from services.http_errors import server_error
 from services.id_generator import normalize_to_snake_case
 from services.image_references import get_or_create_image_id, resolve_image_value
 from services.limiter import limiter
@@ -544,7 +545,8 @@ async def get_scraping_logs(
     db=Depends(get_db),
     current_user: dict = Depends(get_current_user),
 ):
-    """Get scraping logs (authenticated users)"""
+    """Get scraping logs (admins and moderators)"""
+    ensure_moderator_or_admin(current_user)
     query = db.table("scraping_logs").select("*")
 
     if source:
@@ -556,10 +558,15 @@ async def get_scraping_logs(
     return response.data
 
 
+class OAuthCallbackBody(BaseModel):
+    code: str
+
+
 @router.post("/oauth/{platform}/callback")
 async def oauth_callback(
     platform: str,
-    code: str,
+    body: OAuthCallbackBody | None = Body(default=None),
+    code: str | None = Query(default=None, deprecated=True),
     current_user: dict = Depends(get_current_user),
     db=Depends(get_db),
 ):
@@ -568,9 +575,16 @@ async def oauth_callback(
     Exchanges code for access token and stores it.
     The redirect_uri used here must match what is stored in oauth_configs,
     which must be the URI registered with the OAuth provider.
+
+    Send the authorization code in a JSON body (`{"code": "..."}`). The `code`
+    query parameter still works for older clients but ends up in access logs.
     """
     if not current_user.get("role") == "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
+
+    code = (body.code if body else None) or code
+    if not code:
+        raise HTTPException(status_code=422, detail="Authorization code is required")
 
     # Get OAuth config for this platform
     config_response = db.table("oauth_configs").select("*").eq("platform", platform).execute()
@@ -635,13 +649,11 @@ async def oauth_callback(
             response_text,
         )
         raise HTTPException(
-            status_code=400, detail=f"OAuth token exchange failed for {platform}: {response_text}"
+            status_code=400, detail=f"OAuth token exchange failed for {platform}"
         )
-    except Exception as exc:
+    except Exception:
         logger.error("Failed to persist OAuth token for %s", platform, exc_info=True)
-        raise HTTPException(
-            status_code=500, detail=f"Failed to save OAuth token for {platform}: {str(exc)}"
-        )
+        raise server_error("Failed to save OAuth token for", platform, status_code=500)
 
 
 @router.post("/oauth/{platform}/save-token")
@@ -1037,7 +1049,7 @@ async def get_search_terms(
         terms = _load_search_terms(db, key, fallback)
         return {"search_terms": terms}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to load search terms: {e}")
+        raise server_error("Failed to load search terms", e, status_code=500)
 
 
 class UpdateSearchTermsRequest(BaseModel):
@@ -1092,7 +1104,7 @@ async def update_search_terms(
             if rows:
                 db.table("scraper_search_terms").insert(rows).execute()
         except Exception as e2:
-            raise HTTPException(status_code=500, detail=f"Failed to persist search terms: {e2}")
+            raise server_error("Failed to persist search terms", e2, status_code=500)
 
     # Update runtime variables for immediate effect
     if platform == "github":
@@ -1148,7 +1160,7 @@ async def add_search_term(
                 {"platform": key, "search_term": term}
             ).execute()
         except Exception as e2:
-            raise HTTPException(status_code=500, detail=f"Failed to persist search term: {e2}")
+            raise server_error("Failed to persist search term", e2, status_code=500)
 
     # Update runtime variables for immediate effect
     if platform == "github":
