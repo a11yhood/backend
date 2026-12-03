@@ -201,10 +201,10 @@ def test_oauth_code_is_accepted_in_a_json_body(monkeypatch):
     assert seen["code"] == "from-body"
 
 
-def test_oauth_code_in_query_still_works_for_older_clients(monkeypatch):
+def test_oauth_code_in_query_is_not_accepted(monkeypatch):
     response, seen = _callback(monkeypatch, params={"code": "from-query"})
-    assert response.status_code == 200
-    assert seen["code"] == "from-query"
+    assert response.status_code == 422
+    assert seen == {}
 
 
 def test_oauth_callback_needs_a_code(monkeypatch):

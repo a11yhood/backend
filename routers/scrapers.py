@@ -565,8 +565,7 @@ class OAuthCallbackBody(BaseModel):
 @router.post("/oauth/{platform}/callback")
 async def oauth_callback(
     platform: str,
-    body: OAuthCallbackBody | None = Body(default=None),
-    code: str | None = Query(default=None, deprecated=True),
+    body: OAuthCallbackBody,
     current_user: dict = Depends(get_current_user),
     db=Depends(get_db),
 ):
@@ -576,13 +575,13 @@ async def oauth_callback(
     The redirect_uri used here must match what is stored in oauth_configs,
     which must be the URI registered with the OAuth provider.
 
-    Send the authorization code in a JSON body (`{"code": "..."}`). The `code`
-    query parameter still works for older clients but ends up in access logs.
+    Send the authorization code in a JSON body (`{"code": "..."}`), which keeps
+    it out of access logs.
     """
     if not current_user.get("role") == "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
 
-    code = (body.code if body else None) or code
+    code = body.code
     if not code:
         raise HTTPException(status_code=422, detail="Authorization code is required")
 
