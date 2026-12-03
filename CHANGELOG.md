@@ -11,6 +11,8 @@ This file starts from the change below; prior history is not backfilled.
 
 ## [Unreleased]
 
+## [0.6.10] - 2026-12-02
+
 ### Security
 
 - `GET /api/scrapers/logs`, `GET /api/scraping-logs` and `GET /api/scrapers/schedule` now require an admin or moderator. The schedule endpoint no longer returns raw error text.
