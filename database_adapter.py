@@ -11,6 +11,7 @@ from contextvars import ContextVar
 from supabase.lib.client_options import SyncClientOptions
 
 from config import get_settings
+from services.db_safety import assert_test_mode_database_allowed
 from supabase import create_client
 
 logger = logging.getLogger(__name__)
@@ -130,6 +131,9 @@ class DatabaseAdapter:
                 "SUPABASE_URL must be configured. "
                 "Set it in .env (production) or .env.test (test instance)."
             )
+
+        # Never create a client for a non-test database while TEST_MODE is on.
+        assert_test_mode_database_allowed(self.settings)
 
         self.supabase = create_client(
             self.settings.SUPABASE_URL,

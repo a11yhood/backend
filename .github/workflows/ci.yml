@@ -62,6 +62,7 @@ jobs:
             echo "SECRET_KEY=test-secret-key-for-ci"
             echo "TEST_MODE=true"
             echo "ENVIRONMENT=development"
+            echo "ALLOWED_TEST_PROJECT_REFS=placeholder"
             echo "SUPABASE_URL=https://placeholder.supabase.co"
             echo "SUPABASE_KEY=placeholder-key"
             echo "SUPABASE_ANON_KEY=placeholder-anon-key"
@@ -74,10 +75,16 @@ jobs:
           CI_SUPABASE_URL_TEST: ${{ secrets.SUPABASE_URL_TEST }}
           CI_SUPABASE_KEY_TEST: ${{ secrets.SUPABASE_KEY_TEST }}
           CI_SUPABASE_ANON_KEY_TEST: ${{ secrets.SUPABASE_ANON_KEY_TEST }}
+          CI_TEST_PROJECT_REF: ${{ vars.TEST_PROJECT_REF }}
         run: |
           # Fail fast with clear guidance when required secrets are unavailable.
           if [ -z "$CI_SUPABASE_URL_TEST" ] || [ -z "$CI_SUPABASE_KEY_TEST" ]; then
             echo "::error::Missing Supabase CI secrets. Configure SUPABASE_URL_TEST and SUPABASE_KEY_TEST as repository secrets."
+            exit 1
+          fi
+          # The backend refuses to run in test mode against any project not on this list.
+          if [ -z "$CI_TEST_PROJECT_REF" ]; then
+            echo "::error::Missing repository variable TEST_PROJECT_REF (the test Supabase project ref)."
             exit 1
           fi
 
@@ -85,6 +92,7 @@ jobs:
             echo "SECRET_KEY=test-secret-key-for-ci"
             echo "TEST_MODE=true"
             echo "ENVIRONMENT=development"
+            echo "ALLOWED_TEST_PROJECT_REFS=$CI_TEST_PROJECT_REF"
             echo "SUPABASE_URL=$CI_SUPABASE_URL_TEST"
             echo "SUPABASE_KEY=$CI_SUPABASE_KEY_TEST"
             echo "SUPABASE_ANON_KEY=$CI_SUPABASE_ANON_KEY_TEST"
