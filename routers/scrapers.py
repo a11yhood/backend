@@ -56,6 +56,18 @@ class LoadUrlRequest(BaseModel):
     url: str
 
 
+async def _dispatch_scrape(
+    scraper_service: ScraperService, source: str, access_token: str | None = None, **options
+) -> dict | None:
+    """Run the `scrape_<source>` method for a registered scraper; None if there isn't one."""
+    method = getattr(scraper_service, f"scrape_{source}", None) if is_scraper(source) else None
+    if method is None:
+        return None
+    if requires_oauth(source):
+        options["access_token"] = access_token
+    return await method(**options)
+
+
 async def _run_scraper_and_log(
     scraper_service: ScraperService,
     source: str,
@@ -67,17 +79,14 @@ async def _run_scraper_and_log(
 ):
     """Run a scraper and save the log to the database"""
     try:
-        if source == "thingiverse":
-            result = await scraper_service.scrape_thingiverse(
-                access_token=access_token, test_mode=test_mode, test_limit=test_limit
-            )
-        elif source == "ravelry":
-            result = await scraper_service.scrape_ravelry(
-                access_token=access_token, test_mode=test_mode, test_limit=test_limit
-            )
-        elif source == "github":
-            result = await scraper_service.scrape_github(test_mode=test_mode, test_limit=test_limit)
-        else:
+        result = await _dispatch_scrape(
+            scraper_service,
+            source,
+            access_token=access_token,
+            test_mode=test_mode,
+            test_limit=test_limit,
+        )
+        if result is None:
             result = {
                 "source": source,
                 "status": "error",
@@ -162,13 +171,8 @@ async def _run_scraper_now(db, source: str) -> dict:
                 if config_response.data:
                     access_token = config_response.data[0].get("access_token") or None
 
-        if source == "thingiverse":
-            result = await scraper_service.scrape_thingiverse(access_token=access_token)
-        elif source == "ravelry":
-            result = await scraper_service.scrape_ravelry(access_token=access_token)
-        elif source == "github":
-            result = await scraper_service.scrape_github()
-        else:
+        result = await _dispatch_scrape(scraper_service, source, access_token=access_token)
+        if result is None:
             raise HTTPException(status_code=400, detail=f"Unknown source: {source}")
 
         logger.info(
@@ -562,8 +566,17 @@ async def get_available_scrapers(
 
     authorized: set[str] = set()
     try:
-        rows = db.table("oauth_configs").select("platform, access_token").execute().data or []
-        authorized = {row["platform"] for row in rows if row.get("access_token")}
+        # Filter in the database so token values never leave it.
+        rows = (
+            db.table("oauth_configs")
+            .select("platform")
+            .not_.is_("access_token", "null")
+            .neq("access_token", "")
+            .execute()
+            .data
+            or []
+        )
+        authorized = {row["platform"] for row in rows}
     except Exception as exc:
         logger.warning("Could not read OAuth status for scraper list: %s", type(exc).__name__)
 

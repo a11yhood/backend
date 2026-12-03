@@ -1,6 +1,9 @@
 
+from enum import StrEnum
+
 from pydantic import BaseModel, ConfigDict, Field
 
+from services.scraper_registry import SCRAPER_NAMES
 from services.timestamps import ApiTimestamp
 
 
@@ -57,15 +60,8 @@ class OAuthConfigResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-from enum import StrEnum
-
-
-class ScraperSource(StrEnum):
-    """Valid scraper sources"""
-
-    thingiverse = "thingiverse"
-    ravelry = "ravelry"
-    github = "github"
+# Built from the registry so a new scraper is accepted by the trigger endpoint.
+ScraperSource = StrEnum("ScraperSource", {name: name for name in sorted(SCRAPER_NAMES)})
 
 
 class ScraperTriggerRequest(BaseModel):

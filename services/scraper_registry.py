@@ -1,8 +1,13 @@
 """The scrapers the backend can run.
 
-Add a scraper by adding one entry to ``SCRAPERS`` (and a ``scrape_<name>`` method
-on ``ScraperService``). The trigger and cron endpoints, the admin UI and the
-auth checks all read from here.
+Add a scraper by adding one entry to ``SCRAPERS`` and a ``scrape_<name>`` method
+on ``ScraperService``. The trigger endpoint's accepted sources, the trigger and
+cron dispatch, the OAuth checks and ``GET /api/scrapers/available`` (and so the
+admin UI) all read from here.
+
+Not covered: the daily schedule in ``services/scheduled_scrapers.py`` has its own
+per-scraper jobs, and OAuth setup and search terms are per-platform routes. A new
+scraper that needs those must be added there as well.
 """
 
 from dataclasses import dataclass

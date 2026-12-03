@@ -25,9 +25,13 @@ MODERATOR = {"id": "mod-1", "role": "moderator"}
 USER = {"id": "user-1", "role": "user"}
 
 
-def _get_available(user=None, oauth_rows=None, db_error=False):
-    db = MagicMock()
-    execute = db.table.return_value.select.return_value.execute
+def _get_available(user=None, oauth_rows=None, db_error=False, db=None):
+    db = db or MagicMock()
+    # Every chained filter returns the same query, ending in .execute()
+    query = db.table.return_value.select.return_value
+    query.not_.is_.return_value = query
+    query.neq.return_value = query
+    execute = query.execute
     if db_error:
         execute.side_effect = RuntimeError("db down")
     else:
@@ -71,13 +75,8 @@ def test_available_refuses_regular_users():
 
 @pytest.mark.parametrize("viewer", [ADMIN, MODERATOR])
 def test_available_lists_scrapers_with_auth_status(viewer):
-    response = _get_available(
-        user=viewer,
-        oauth_rows=[
-            {"platform": "ravelry", "access_token": "secret-token"},
-            {"platform": "thingiverse", "access_token": None},
-        ],
-    )
+    db = MagicMock()
+    response = _get_available(user=viewer, oauth_rows=[{"platform": "ravelry"}], db=db)
     assert response.status_code == 200
     by_name = {row["name"]: row for row in response.json()}
     assert set(by_name) == set(SCRAPER_NAMES)
@@ -86,7 +85,8 @@ def test_available_lists_scrapers_with_auth_status(viewer):
     assert by_name["thingiverse"]["is_authorized"] is False
     assert by_name["github"]["oauth_optional"] is True
     assert by_name["github"]["requires_oauth"] is False
-    assert "secret-token" not in response.text
+    # Only platform names are read from the database, never token values.
+    db.table.return_value.select.assert_called_once_with("platform")
 
 
 def test_available_still_lists_scrapers_when_status_lookup_fails():
