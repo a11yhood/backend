@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from starlette.datastructures import UploadFile
 
 import main as main_module
+import routers.scrapers as scrapers
 from main import app
 from routers.images import MAX_UPLOAD_BYTES
 from routers.users import ProfileUpdate, UserAccountCreate
@@ -17,8 +18,6 @@ from services.auth import get_current_user
 from services.database import get_db
 from services.http_errors import server_error
 from services.sanitizer import sanitize_url
-
-import routers.scrapers as scrapers
 
 pytestmark = pytest.mark.unit
 
