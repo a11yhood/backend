@@ -18,6 +18,8 @@ from services.database import get_db
 from services.http_errors import server_error
 from services.sanitizer import sanitize_url
 
+import routers.scrapers as scrapers
+
 pytestmark = pytest.mark.unit
 
 ADMIN = {"id": "admin-1", "role": "admin"}
@@ -219,10 +221,6 @@ def test_oauth_callback_is_admin_only(monkeypatch):
 
 
 def test_server_error_keeps_message_and_logs_the_exception(caplog):
-    import logging
-
-    import routers.scrapers as scrapers
-
     exc = RuntimeError("secret-internal-detail")
     with caplog.at_level(logging.ERROR):
         err = scrapers.server_error("Failed to save OAuth token for ravelry", exc, status_code=500)
