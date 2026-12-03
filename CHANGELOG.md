@@ -11,6 +11,15 @@ This file starts from the change below; prior history is not backfilled.
 
 ## [Unreleased]
 
+### Security
+
+- `GET /api/scrapers/logs`, `GET /api/scraping-logs` and `GET /api/scrapers/schedule` now require an admin or moderator. The schedule endpoint no longer returns raw error text.
+- Image upload reads at most one byte past the 2 MB limit instead of buffering the whole file. The `413` response no longer includes `actual_bytes`.
+- Profile websites and avatar addresses must be http(s) web addresses. Control characters hidden in a scheme (`java\tscript:`) are caught.
+- Error responses no longer include database, authentication or OAuth provider error text; the details are logged instead.
+- `POST /api/scrapers/oauth/{platform}/callback` takes the authorization code in a JSON body (`{"code": "..."}`). The `code` query parameter still works for older clients and will be removed later.
+- Deploy workflow passes the Vercel token through the environment, and `apply-migrations.sh` passes migration filenames to SQL as variables.
+
 ## [0.6.9] - 2026-12-02
 
 ### Security

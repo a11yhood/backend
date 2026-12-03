@@ -10,6 +10,7 @@ from fastapi import HTTPException
 
 from config import load_settings_from_env
 from database_adapter import DatabaseAdapter, set_supabase_auth_token
+from services.http_errors import server_error
 
 db_adapter: DatabaseAdapter | None = None
 logger = logging.getLogger(__name__)
@@ -111,7 +112,7 @@ def verify_token(token: str, adapter: DatabaseAdapter | None = None):
     try:
         user = supabase_client.auth.get_user(token)
     except Exception as exc:
-        raise HTTPException(status_code=401, detail=f"Authentication failed: {exc}")
+        raise server_error("Authentication failed", exc, status_code=401)
 
     if not user:
         raise HTTPException(status_code=401, detail="Invalid token")

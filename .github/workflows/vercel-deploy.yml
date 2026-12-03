@@ -28,10 +28,15 @@ jobs:
 
       - name: Deploy to Vercel (production)
         # --env sets runtime variables for this deployment; /health reports them.
+        # The token is read from the VERCEL_TOKEN environment variable, so it never
+        # appears in the command line.
         run: >-
-          npx vercel --prod --yes --token=${{ secrets.VERCEL_TOKEN }}
-          --env APP_VERSION=${{ steps.build.outputs.version }}
-          --env GIT_SHA=${{ github.sha }}
+          npx vercel --prod --yes
+          --env APP_VERSION="$APP_VERSION"
+          --env GIT_SHA="$GIT_SHA"
         env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          APP_VERSION: ${{ steps.build.outputs.version }}
+          GIT_SHA: ${{ github.sha }}

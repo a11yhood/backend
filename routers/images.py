@@ -24,6 +24,7 @@ from starlette.responses import RedirectResponse
 
 from services.auth import ensure_moderator_or_admin, get_current_user
 from services.database import get_db
+from services.http_errors import server_error
 from services.image_references import get_or_create_image_id
 from services.image_validation import INLINE_MIME_TYPES, normalize_mime_type
 from services.limiter import limiter
@@ -91,9 +92,9 @@ def _validate_image_decoding(image_bytes: bytes, declared_mime: str) -> tuple[in
             detected_format = (img.format or "").upper()
             img.verify()
     except UnidentifiedImageError as exc:
-        raise HTTPException(status_code=422, detail=f"Image decode failed: {exc}") from exc
+        raise server_error("Image decode failed", exc, status_code=422) from exc
     except Exception as exc:
-        raise HTTPException(status_code=422, detail=f"Image validation failed: {exc}") from exc
+        raise server_error("Image validation failed", exc, status_code=422) from exc
 
     detected_mime = format_to_mime.get(detected_format)
     if not detected_mime:
@@ -187,7 +188,7 @@ def _apply_crop(
         raise
     except Exception as exc:
         logger.error("Image crop failed: %s", exc)
-        raise HTTPException(status_code=400, detail=f"Failed to process image: {exc}") from exc
+        raise server_error("Failed to process image", exc, status_code=400) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -271,7 +272,9 @@ async def upload_image(
 
     # Read file bytes
     try:
-        image_bytes = await file.read()
+        # Read one byte past the limit so an oversized upload is detected without
+        # buffering the whole thing.
+        image_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
     except Exception as exc:
         logger.error(
             "Failed to read uploaded file: request_id=%s filename=%s error=%s",
@@ -300,7 +303,6 @@ async def upload_image(
                 "field": "file",
                 "message": "Uploaded image exceeds the 2MB limit.",
                 "max_bytes": MAX_UPLOAD_BYTES,
-                "actual_bytes": len(image_bytes),
             },
         )
 
@@ -377,7 +379,7 @@ async def upload_image(
         )
     except Exception as exc:
         logger.error("Failed to store uploaded image", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Failed to store uploaded image: {exc}") from exc
+        raise server_error("Failed to store uploaded image", exc, status_code=500) from exc
 
     if not image_id:
         raise HTTPException(status_code=500, detail="Failed to store uploaded image.")

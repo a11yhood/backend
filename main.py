@@ -31,7 +31,7 @@ from routers import (
     sources,
     users,
 )
-from services.auth import get_current_user
+from services.auth import ensure_moderator_or_admin, get_current_user
 from services.database import get_db
 from services.scheduled_scrapers import get_scheduled_scraper_service
 
@@ -531,7 +531,9 @@ async def get_scraping_logs(
     """Backward-compatible scraping logs endpoint used by frontend.
 
     Mirrors /api/scrapers/logs semantics so older frontend paths still return real data.
+    Admins and moderators only.
     """
+    ensure_moderator_or_admin(current_user)
     query = db.table("scraping_logs").select("*")
 
     if source:
@@ -542,8 +544,9 @@ async def get_scraping_logs(
 
 
 @app.get("/api/scrapers/schedule")
-async def get_scheduled_scrapers():
-    """Get status of scheduled scrapers"""
+async def get_scheduled_scrapers(current_user: dict = Depends(get_current_user)):
+    """Get status of scheduled scrapers (admins and moderators)"""
+    ensure_moderator_or_admin(current_user)
     try:
         scheduler_service = get_scheduled_scraper_service()
         jobs = await scheduler_service.get_jobs()
@@ -555,7 +558,7 @@ async def get_scheduled_scrapers():
         logger.error(f"Error getting scheduled scrapers status: {e}")
         return {
             "status": "error",
-            "error": str(e),
+            "error": "Scheduler status is unavailable",
             "jobs": []
         }
 

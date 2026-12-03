@@ -4,6 +4,9 @@ Uses bleach library to sanitize HTML content while preserving safe formatting.
 All user-generated content should be sanitized before storage.
 """
 
+import re
+from urllib.parse import urlparse
+
 import bleach
 
 # Allowed HTML tags for markdown rendering
@@ -95,10 +98,26 @@ def sanitize_url(url: str | None) -> str | None:
     if not url:
         return url
 
-    url = url.strip()
+    # Browsers ignore tabs, newlines and other control characters inside a scheme,
+    # so `java\tscript:` must be treated as `javascript:`.
+    url = "".join(char for char in url if ord(char) > 31 and ord(char) != 127).strip()
+    if not url:
+        return None
 
-    # Reject javascript: and data: URIs
-    if url.lower().startswith(("javascript:", "data:", "vbscript:")):
+    # A bare address like `example.com/page` is read as https.
+    # `example.com:8080/page` (host with a port) counts as bare too.
+    first_part = url.split("/")[0]
+    is_host_port = re.fullmatch(r"[^:@\s]+:\d{1,5}", first_part) is not None
+    if "://" not in url and not url.startswith(("/", "\\")) and (":" not in first_part or is_host_port):
+        url = f"https://{url}"
+
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return None
+
+    # Only web addresses with a host are allowed (no javascript:, data:, file:, ...).
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
         return None
 
     return url

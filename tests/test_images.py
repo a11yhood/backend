@@ -249,7 +249,7 @@ def test_file_over_2mb_rejected_with_413(upload_client):
     assert body["detail"]["code"] == "image_too_large"
     assert body["detail"]["field"] == "file"
     assert body["detail"]["max_bytes"] == 2 * 1024 * 1024
-    assert body["detail"]["actual_bytes"] == len(_OVER_LIMIT_BYTES)
+    assert "actual_bytes" not in body["detail"]
 
 
 def test_empty_file_rejected_with_400(upload_client):

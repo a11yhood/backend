@@ -23,6 +23,7 @@ from models.products import ProductCreate, ProductResponse, ProductUpdate
 from routers.collections import _populate_collection_relationships_bulk
 from services.auth import get_current_user, get_current_user_optional
 from services.database import get_db, wait_for_row_visibility
+from services.http_errors import server_error
 from services.id_generator import generate_id_with_uniqueness_check
 from services.image_references import (
     get_or_create_image_id,
@@ -1407,7 +1408,7 @@ async def update_product(
         except Exception as e:
             logger = logging.getLogger(__name__)
             logger.error(f"[Tags] Failed to update tags for product {product_id}: {e}")
-            raise HTTPException(status_code=500, detail=f"Failed to update product tags: {str(e)}")
+            raise server_error("Failed to update product tags", e, status_code=500)
 
     # Map database response back to API format
     result = response.data[0]
@@ -1530,7 +1531,7 @@ async def patch_product(
     except Exception as e:
         logger = logging.getLogger(__name__)
         logger.error(f"[Update] Failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Failed to update product: {str(e)}")
+        raise server_error("Failed to update product", e, status_code=500)
 
     # Update tag relationships if requested
     if "tags" in product_data:
@@ -1539,7 +1540,7 @@ async def patch_product(
         except Exception as e:
             logger = logging.getLogger(__name__)
             logger.error(f"[Tags] Failed to update tags for product {product_id}: {e}")
-            raise HTTPException(status_code=500, detail=f"Failed to update product tags: {str(e)}")
+            raise server_error("Failed to update product tags", e, status_code=500)
 
     # Map database response back to API format
     _attach_product_image_url(result, db)
@@ -1627,7 +1628,7 @@ async def delete_product(
     except Exception as e:
         logger = logging.getLogger(__name__)
         logger.error(f"[Delete] Failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Failed to delete product: {str(e)}")
+        raise server_error("Failed to delete product", e, status_code=500)
 
 
 @router.post("/bulk-delete", status_code=200)
@@ -1752,7 +1753,7 @@ async def bulk_delete_products(
     except Exception as e:
         logger = logging.getLogger(__name__)
         logger.error(f"[Bulk Delete] Failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Failed to delete products: {str(e)}")
+        raise server_error("Failed to delete products", e, status_code=500)
 
 
 def _ensure_moderator_or_admin(current_user: dict):

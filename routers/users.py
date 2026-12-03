@@ -11,11 +11,12 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from config import settings
 from services.auth import ensure_admin, get_current_user, get_current_user_optional
 from services.database import get_db
+from services.sanitizer import sanitize_url
 from services.security_logger import log_role_change, log_security_event
 from services.timestamps import OptionalApiTimestamp, normalize_timestamp_fields
 
@@ -179,6 +180,12 @@ class UserAccountCreate(BaseModel):
     username: str
     avatar_url: str | None = None
     email: str | None = None
+
+    @field_validator("avatar_url")
+    @classmethod
+    def _clean_avatar_url(cls, value: str | None) -> str | None:
+        # An unusable avatar address is dropped rather than failing sign-in.
+        return sanitize_url(value) or None
 
 
 class PublicUserAccountResponse(BaseModel):
@@ -489,7 +496,7 @@ async def update_user_role(
         elif "Invalid role" in error_msg:
             raise HTTPException(status_code=400, detail="Invalid role")
         else:
-            raise HTTPException(status_code=500, detail=f"Failed to update role: {error_msg}")
+            raise HTTPException(status_code=500, detail="Failed to update role")
 
     # Log security event for role change
     log_role_change(
@@ -618,6 +625,18 @@ class ProfileUpdate(BaseModel):
     location: str | None = None
     website: str | None = None
     preferences: dict | None = None
+
+    @field_validator("website")
+    @classmethod
+    def _clean_website(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        if not value.strip():
+            return ""
+        cleaned = sanitize_url(value)
+        if not cleaned:
+            raise ValueError("Website must be an http or https address")
+        return cleaned
 
 
 @router.patch(

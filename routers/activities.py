@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from models.activities import UserActivityCreate, UserActivityResponse
 from services.auth import get_current_user
 from services.database import get_db
+from services.http_errors import server_error
 from services.timestamps import normalize_timestamp_fields
 
 router = APIRouter(prefix="/api/activities", tags=["activities"])
@@ -75,7 +76,7 @@ async def log_user_activity(
     except Exception as exc:
         logger = logging.getLogger(__name__)
         logger.error("Failed to log activity", exc_info=True)
-        raise HTTPException(status_code=400, detail=f"Failed to log activity: {exc}")
+        raise server_error("Failed to log activity", exc, status_code=400)
 
     if not response.data:
         raise HTTPException(status_code=400, detail="Failed to log activity")

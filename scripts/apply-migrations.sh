@@ -135,7 +135,9 @@ failed=0
 while IFS= read -r migration_file; do
   filename="$(basename "$migration_file")"
 
-  exists="$(psql "$DB_URL" -tA -c "SELECT 1 FROM public.schema_migrations WHERE filename = '$filename' LIMIT 1;" || true)"
+  # The filename goes in as a psql variable (quoted with :'fname'), never pasted into SQL.
+  # Variables are only expanded for SQL read from stdin, not for -c.
+  exists="$(printf '%s\n' "SELECT 1 FROM public.schema_migrations WHERE filename = :'fname' LIMIT 1;" | psql "$DB_URL" -tA -v fname="$filename" || true)"
   if [[ "$exists" == "1" ]]; then
     echo "- SKIP  $filename (already applied)"
     skipped=$((skipped + 1))
@@ -144,7 +146,7 @@ while IFS= read -r migration_file; do
 
   echo "- APPLY $filename"
   if psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$migration_file" >/dev/null; then
-    psql "$DB_URL" -v ON_ERROR_STOP=1 -c "INSERT INTO public.schema_migrations (filename) VALUES ('$filename');" >/dev/null
+    printf '%s\n' "INSERT INTO public.schema_migrations (filename) VALUES (:'fname');" | psql "$DB_URL" -v ON_ERROR_STOP=1 -v fname="$filename" >/dev/null
     applied=$((applied + 1))
   else
     echo "  FAILED $filename" >&2

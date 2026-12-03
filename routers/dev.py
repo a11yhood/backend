@@ -26,6 +26,7 @@ from services.dev_mode import (
     reset_and_reseed_database,
     verify_test_token,
 )
+from services.http_errors import server_error
 
 router = APIRouter(prefix="/api/dev", tags=["dev"], dependencies=[Depends(verify_test_token)])
 test_router = APIRouter(prefix="/api/test", tags=["dev"], dependencies=[Depends(verify_test_token)])
@@ -130,7 +131,7 @@ def _create_test_auth_user(db, payload: DevTestAuthLoginRequest):
             return created.data[0]
         return new_user
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to create test user: {exc}")
+        raise server_error("Failed to create test user", exc, status_code=500)
 
 
 @router.get("/stats")

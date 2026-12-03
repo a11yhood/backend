@@ -83,7 +83,7 @@ def test_trigger_ravelry_without_token(admin_client, clean_database, test_admin)
     assert "No access token found" in response.json()["detail"]
 
 
-def test_get_scraping_logs(auth_client, clean_database, test_user):
+def test_get_scraping_logs(admin_client, clean_database, test_user):
     clean_database.table("scraping_logs").insert(
         {
             "user_id": test_user["id"],
@@ -96,7 +96,7 @@ def test_get_scraping_logs(auth_client, clean_database, test_user):
         }
     ).execute()
 
-    response = auth_client.get("/api/scrapers/logs")
+    response = admin_client.get("/api/scrapers/logs")
 
     assert response.status_code == 200
     data = response.json()
@@ -105,7 +105,7 @@ def test_get_scraping_logs(auth_client, clean_database, test_user):
     assert data[0]["status"] == "success"
 
 
-def test_get_scraping_logs_with_filter(auth_client, clean_database, test_user):
+def test_get_scraping_logs_with_filter(admin_client, clean_database, test_user):
     clean_database.table("scraping_logs").insert(
         {
             "user_id": test_user["id"],
@@ -118,9 +118,15 @@ def test_get_scraping_logs_with_filter(auth_client, clean_database, test_user):
         }
     ).execute()
 
-    response = auth_client.get("/api/scrapers/logs?source=thingiverse&limit=10")
+    response = admin_client.get("/api/scrapers/logs?source=thingiverse&limit=10")
 
     assert response.status_code == 200
+
+
+def test_regular_user_cannot_read_scraping_logs(auth_client):
+    response = auth_client.get("/api/scrapers/logs")
+
+    assert response.status_code == 403
 
 
 def test_get_oauth_configs_requires_admin(auth_client):
