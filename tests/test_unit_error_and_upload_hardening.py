@@ -104,6 +104,8 @@ def test_upload_reads_at_most_one_byte_past_the_limit(monkeypatch):
         ("https://example.com/a", "https://example.com/a"),
         ("http://example.com", "http://example.com"),
         ("example.com/page", "https://example.com/page"),
+        ("example.com:8080", "https://example.com:8080"),
+        ("example.com:8080/page", "https://example.com:8080/page"),
         ("  https://example.com  ", "https://example.com"),
         ("", ""),
         (None, None),
@@ -136,6 +138,7 @@ def test_sanitize_url_rejects_everything_else(value):
 def test_profile_website_is_sanitized_or_rejected():
     assert ProfileUpdate(website="example.com").website == "https://example.com"
     assert ProfileUpdate(website="").website == ""
+    assert ProfileUpdate(website="   ").website == ""
     with pytest.raises(ValidationError):
         ProfileUpdate(website="java\tscript:alert(1)")
 
@@ -213,3 +216,16 @@ def test_oauth_callback_is_admin_only(monkeypatch):
     response, seen = _callback(monkeypatch, user=USER, json={"code": "x"})
     assert response.status_code == 403
     assert seen == {}
+
+
+def test_server_error_keeps_message_and_logs_the_exception(caplog):
+    import logging
+
+    import routers.scrapers as scrapers
+
+    exc = RuntimeError("secret-internal-detail")
+    with caplog.at_level(logging.ERROR):
+        err = scrapers.server_error("Failed to save OAuth token for ravelry", exc, status_code=500)
+    assert err.detail == "Failed to save OAuth token for ravelry"
+    assert "secret-internal-detail" not in err.detail
+    assert any(r.exc_info for r in caplog.records)

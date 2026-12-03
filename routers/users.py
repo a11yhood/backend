@@ -629,8 +629,10 @@ class ProfileUpdate(BaseModel):
     @field_validator("website")
     @classmethod
     def _clean_website(cls, value: str | None) -> str | None:
-        if value is None or not value.strip():
+        if value is None:
             return value
+        if not value.strip():
+            return ""
         cleaned = sanitize_url(value)
         if not cleaned:
             raise ValueError("Website must be an http or https address")

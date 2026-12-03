@@ -4,6 +4,7 @@ Uses bleach library to sanitize HTML content while preserving safe formatting.
 All user-generated content should be sanitized before storage.
 """
 
+import re
 from urllib.parse import urlparse
 
 import bleach
@@ -104,7 +105,10 @@ def sanitize_url(url: str | None) -> str | None:
         return None
 
     # A bare address like `example.com/page` is read as https.
-    if "://" not in url and not url.startswith(("/", "\\")) and ":" not in url.split("/")[0]:
+    # `example.com:8080/page` (host with a port) counts as bare too.
+    first_part = url.split("/")[0]
+    is_host_port = re.fullmatch(r"[^:@\s]+:\d{1,5}", first_part) is not None
+    if "://" not in url and not url.startswith(("/", "\\")) and (":" not in first_part or is_host_port):
         url = f"https://{url}"
 
     try:

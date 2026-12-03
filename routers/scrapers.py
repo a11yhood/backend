@@ -651,9 +651,8 @@ async def oauth_callback(
         raise HTTPException(
             status_code=400, detail=f"OAuth token exchange failed for {platform}"
         )
-    except Exception:
-        logger.error("Failed to persist OAuth token for %s", platform, exc_info=True)
-        raise server_error("Failed to save OAuth token for", platform, status_code=500)
+    except Exception as exc:
+        raise server_error(f"Failed to save OAuth token for {platform}", exc, status_code=500)
 
 
 @router.post("/oauth/{platform}/save-token")
