@@ -33,7 +33,10 @@ def _settings(url, test_mode=True, allowed=TEST_REF):
         (f"https://{TEST_REF}.supabase.co", TEST_REF),
         (f"{TEST_REF}.supabase.co", TEST_REF),
         (f"https://{TEST_REF}.supabase.co/rest/v1", TEST_REF),
-        ("https://api.example.org", "api"),
+        ("https://api.example.org", None),
+        (f"https://{TEST_REF}.supabase.co.evil.com", None),
+        (f"https://{TEST_REF}.evil.com/.supabase.co", None),
+        (f"https://a.{TEST_REF}.supabase.co", None),
         ("", None),
         (None, None),
     ],
@@ -65,6 +68,11 @@ def test_empty_allowlist_refuses_everything():
 def test_custom_domain_cannot_slip_past_the_allowlist():
     with pytest.raises(PermissionError):
         assert_test_mode_database_allowed(_settings("https://api.example.org"))
+
+
+def test_spoofed_supabase_hostname_is_refused():
+    with pytest.raises(PermissionError):
+        assert_test_mode_database_allowed(_settings(f"https://{TEST_REF}.supabase.co.evil.com"))
 
 
 def test_normal_mode_is_not_restricted():

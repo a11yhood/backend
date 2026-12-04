@@ -10,13 +10,15 @@ from urllib.parse import urlparse
 
 
 def project_ref_from_url(url: str | None) -> str | None:
-    """Return the Supabase project ref (the first hostname label), or None."""
+    """Return the project ref of a `<ref>.supabase.co` URL, or None for any other host."""
     if not url:
         return None
     candidate = url if "://" in url else f"https://{url}"
-    host = urlparse(candidate).hostname or ""
-    ref = host.split(".")[0]
-    return ref or None
+    host = (urlparse(candidate).hostname or "").lower()
+    ref, _, domain = host.partition(".")
+    if domain != "supabase.co" or not ref:
+        return None
+    return ref
 
 
 def allowed_test_project_refs(settings) -> list[str]:
