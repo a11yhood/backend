@@ -11,6 +11,10 @@ This file starts from the change below; prior history is not backfilled.
 
 ## [Unreleased]
 
+### Security
+
+- The backend refuses to open a database connection in `TEST_MODE` unless the Supabase project is listed in `ALLOWED_TEST_PROJECT_REFS`, from every entry point (server, tests and scripts), not only at server startup. CI now needs the repository variable `TEST_PROJECT_REF` (the test project's ref).
+
 ## [0.6.11] - 2026-12-03
 
 ### Added
