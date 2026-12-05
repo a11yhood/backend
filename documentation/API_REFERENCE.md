@@ -1416,6 +1416,16 @@ Returns updated collection object.
 - Reviewers for `collection-ownership`: collection owner, admin, or moderator.
 - Duplicate pending `collection-ownership` requests for the same `(user_id, collection_id)` are rejected.
 
+### Ban Appeal Semantics
+
+- Any signed-in user can appeal a banned product with `type=ban-appeal`, a `product_id` and a `reason` (required, at most 2000 characters).
+- The product must exist and be banned (404 / 400 otherwise).
+- One pending appeal per `(user_id, product_id)`. Once a user's appeal of the current ban is rejected, that user can't appeal again until the product is banned again.
+- Admins and moderators review appeals. Approving an appeal unbans the product (same effect as `POST /api/products/{slug}/unban`) and marks the product's other pending appeals approved.
+- Approval fails with 409, and the appeal stays pending, when the product no longer exists or was banned again after the appeal was filed; reject it instead.
+- Unbanning a product with `POST /api/products/{slug}/unban` also marks its pending appeals approved.
+- Banning an already-banned product only updates the reason; `banned_at` keeps the original time, so pending appeals stay valid.
+
 ### Request Object
 
 ```json
@@ -1430,6 +1440,7 @@ Returns updated collection object.
   "message": "I help maintain this collection",
   "reviewed_by": null,
   "reviewed_at": null,
+  "reviewer_note": null,
   "created_at": "2026-06-03T10:00:00+00:00",
   "updated_at": "2026-06-03T10:00:00+00:00"
 }
@@ -1465,6 +1476,7 @@ POST /api/requests/
 - `product-ownership` (requires `product_id`)
 - `source-domain` (requires domain info in `reason`)
 - `collection-ownership` (requires `collection_id`; grants editor/collaborator access on approval)
+- `ban-appeal` (requires `product_id` of a banned product and a `reason`; unbans the product on approval)
 
 **Example (preferred):**
 ```json
@@ -1492,7 +1504,8 @@ PATCH /api/requests/{request_id}
 **Body:**
 ```json
 {
-  "status": "approved"
+  "status": "rejected",
+  "reviewer_note": "Optional explanation shown to the requester (at most 1000 characters)"
 }
 ```
 
@@ -1500,6 +1513,9 @@ PATCH /api/requests/{request_id}
 - Admin/Moderator can review all request types.
 - Collection owner can review `collection-ownership` requests for their own collection.
 - Only admin can approve `type=admin` role requests.
+
+**Approval effects (ban appeals):**
+- Approved `type=ban-appeal` requests unban the product; see Ban Appeal Semantics.
 
 **Approval effects (collection ownership requests):**
 - Approved `type=collection-ownership` requests add the requester to `collection_editors`.

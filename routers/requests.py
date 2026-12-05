@@ -4,6 +4,7 @@ Handles user requests for elevated privileges and product ownership:
 - Moderator status requests
 - Admin status requests (reviewed by admins only)
 - Product management/ownership requests
+- Ban appeals for banned products (any signed-in user; approval unbans the product)
 
 Security: Regular users see only their own requests; moderators/admins see all.
 All approvals/rejections logged with reviewer ID and timestamp.
@@ -27,7 +28,7 @@ router = APIRouter(prefix="/api/requests", tags=["requests"])
 
 
 class UserRequestCreate(BaseModel):
-    type: str  # 'moderator', 'admin', 'product-ownership', 'source-domain', 'collection-ownership'
+    type: str  # 'moderator', 'admin', 'product-ownership', 'source-domain', 'collection-ownership', 'ban-appeal'
     product_id: str | None = None
     collection_id: str | None = None
     reason: str | None = Field(
@@ -66,12 +67,30 @@ class UserRequestResponse(BaseModel):
     )
     reviewed_by: str | None = None
     reviewed_at: OptionalApiTimestamp = None
+    reviewer_note: str | None = None
     created_at: ApiTimestamp
     updated_at: ApiTimestamp
 
 
 class UserRequestUpdate(BaseModel):
     status: str  # 'approved' or 'rejected'
+    # Optional explanation shown to the requester, e.g. why an appeal was rejected.
+    reviewer_note: str | None = Field(default=None, max_length=1000)
+
+
+BAN_APPEAL_REASON_MAX_LENGTH = 2000
+
+
+def _parse_timestamp(value) -> datetime | None:
+    if not value:
+        return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def _to_response_row(row: dict) -> dict:
@@ -156,6 +175,7 @@ def create_user_request(
         "product-ownership",
         "source-domain",
         "collection-ownership",
+        "ban-appeal",
     ]
     if request.type not in valid_types:
         raise HTTPException(
@@ -188,6 +208,9 @@ def create_user_request(
     if request.type == "product-ownership" and request.product_id:
         if not wait_for_row_visibility(db, "products", "id", request.product_id, select="id"):
             raise HTTPException(status_code=404, detail="Product not found")
+
+    if request.type == "ban-appeal":
+        _validate_ban_appeal(request, current_user, db)
 
     # Source-domain requests must have a reason with a valid domain
     if request.type == "source-domain":
@@ -232,7 +255,7 @@ def create_user_request(
         .eq("status", "pending")
     )
 
-    if request.type == "product-ownership":
+    if request.type in ("product-ownership", "ban-appeal"):
         existing_query = existing_query.eq("product_id", request.product_id)
     elif request.type == "collection-ownership":
         existing_query = existing_query.eq("collection_id", request.collection_id)
@@ -317,6 +340,94 @@ def create_user_request(
     created_request = _approve_if_unowned(db, created_request)
 
     return _to_response_row(created_request)
+
+
+def _validate_ban_appeal(request: UserRequestCreate, current_user: dict, db) -> None:
+    """Check a new ban appeal: a banned product, an explanation, one appeal per ban."""
+    if not request.product_id:
+        raise HTTPException(status_code=400, detail="Ban appeals must include a product_id")
+
+    reason = (request.reason or "").strip()
+    if not reason:
+        raise HTTPException(
+            status_code=400, detail="Ban appeals must explain why the ban should be lifted"
+        )
+    if len(reason) > BAN_APPEAL_REASON_MAX_LENGTH:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Ban appeals must be at most {BAN_APPEAL_REASON_MAX_LENGTH} characters",
+        )
+    request.reason = reason
+
+    try:
+        product = (
+            db.table("products")
+            .select("id, banned, banned_at")
+            .eq("id", request.product_id)
+            .limit(1)
+            .execute()
+        )
+    except Exception:
+        # e.g. a product_id that isn't a UUID
+        product = None
+    if not product or not product.data:
+        raise HTTPException(status_code=404, detail="Product not found")
+    if not product.data[0].get("banned"):
+        raise HTTPException(status_code=400, detail="This product is not banned")
+
+    # One appeal per user per ban: once an appeal of the current ban has been
+    # rejected, the same user can't file another until the product is banned again.
+    banned_at = _parse_timestamp(product.data[0].get("banned_at"))
+    rejected = (
+        db.table("user_requests")
+        .select("id, created_at")
+        .eq("user_id", current_user["id"])
+        .eq("type", "ban-appeal")
+        .eq("product_id", request.product_id)
+        .eq("status", "rejected")
+        .execute()
+    )
+    for row in rejected.data or []:
+        created_at = _parse_timestamp(row.get("created_at"))
+        if banned_at is None or (created_at and created_at >= banned_at):
+            raise HTTPException(
+                status_code=400,
+                detail="Your appeal of this ban has already been reviewed",
+            )
+
+
+def resolve_pending_ban_appeals(
+    db, product_id: str, reviewer_id: str | None, exclude_request_id: str | None = None
+) -> None:
+    """Mark pending appeals for a product as approved once the product is unbanned.
+
+    Called after a moderator unbans the product directly or approves one appeal,
+    so the other appellants see their appeal succeeded instead of waiting forever.
+    """
+    now = datetime.now(UTC).isoformat()
+    query = (
+        db.table("user_requests")
+        .update(
+            {
+                "status": "approved",
+                "reviewed_by": reviewer_id,
+                "reviewed_at": now,
+                "updated_at": now,
+            }
+        )
+        .eq("type", "ban-appeal")
+        .eq("product_id", product_id)
+        .eq("status", "pending")
+    )
+    if exclude_request_id:
+        query = query.neq("id", exclude_request_id)
+    try:
+        query.execute()
+    except Exception:
+        # The product is already unbanned; leftover appeals can still be reviewed by hand.
+        logging.getLogger(__name__).exception(
+            "Failed to resolve pending ban appeals", extra={"product_id": product_id}
+        )
 
 
 ROLE_REQUEST_TYPES = {"admin", "moderator"}
@@ -441,6 +552,9 @@ def update_user_request(
         "reviewed_at": now.isoformat(),
         "updated_at": now.isoformat(),
     }
+    reviewer_note = (update.reviewer_note or "").strip()
+    if reviewer_note:
+        update_data["reviewer_note"] = reviewer_note
 
     # Claim the request first, only while it is still pending, so two reviewers
     # can't both decide it and a rejection can never be followed by a grant.
@@ -460,14 +574,17 @@ def update_user_request(
             _grant_permission(db, request_data, reviewer_id=current_user["id"])
         except Exception:
             # Nothing was granted, so put the request back for another attempt.
-            db.table("user_requests").update(
-                {
-                    "status": "pending",
-                    "reviewed_by": None,
-                    "reviewed_at": None,
-                    "updated_at": datetime.now(UTC).isoformat(),
-                }
-            ).eq("id", request_id).execute()
+            revert = {
+                "status": "pending",
+                "reviewed_by": None,
+                "reviewed_at": None,
+                "updated_at": datetime.now(UTC).isoformat(),
+            }
+            # Only touch reviewer_note when it was written, so this revert keeps
+            # working on a database that predates the column.
+            if "reviewer_note" in update_data:
+                revert["reviewer_note"] = None
+            db.table("user_requests").update(revert).eq("id", request_id).execute()
             raise
 
     updated_request = response.data[0]
@@ -557,6 +674,9 @@ def _grant_permission(db, request_data: dict, reviewer_id: str | None = None):
                 extra={"user_id": user_id, "request_type": request_type},
             )
 
+    elif request_type == "ban-appeal":
+        _grant_ban_appeal(db, request_data, reviewer_id)
+
     elif request_type == "source-domain":
         # Auto-add supported source domain if not present
         try:
@@ -594,6 +714,59 @@ def _grant_permission(db, request_data: dict, reviewer_id: str | None = None):
         except Exception:
             # Do not fail the approval action if auto-add fails
             pass
+
+
+def _grant_ban_appeal(db, request_data: dict, reviewer_id: str | None) -> None:
+    """Unban the appealed product.
+
+    The product is read again here rather than trusting the request row, and an
+    appeal filed before the current ban can't lift it.
+    """
+    product_id = request_data.get("product_id")
+    if not product_id:
+        raise HTTPException(status_code=409, detail="The appealed product no longer exists")
+
+    product = (
+        db.table("products").select("id, banned, banned_at").eq("id", product_id).limit(1).execute()
+    )
+    if not product.data:
+        raise HTTPException(status_code=409, detail="The appealed product no longer exists")
+
+    row = product.data[0]
+    if row.get("banned"):
+        banned_at = _parse_timestamp(row.get("banned_at"))
+        appealed_at = _parse_timestamp(request_data.get("created_at"))
+        if banned_at and appealed_at and banned_at > appealed_at:
+            raise HTTPException(
+                status_code=409,
+                detail="The product was banned again after this appeal; reject it instead",
+            )
+        # Only lift the ban that was checked above: if a moderator re-banned the
+        # product in the meantime, nothing matches and the new ban stays.
+        unban = (
+            db.table("products")
+            .update({"banned": False, "banned_reason": None, "banned_by": None, "banned_at": None})
+            .eq("id", product_id)
+            .eq("banned", True)
+        )
+        if row.get("banned_at"):
+            unban = unban.eq("banned_at", row["banned_at"])
+        if not unban.execute().data:
+            raise HTTPException(
+                status_code=409, detail="The product's ban changed while reviewing; try again"
+            )
+        logging.getLogger(__name__).info(
+            "Product unbanned by approved appeal",
+            extra={
+                "product_id": product_id,
+                "request_id": request_data.get("id"),
+                "reviewer_id": reviewer_id,
+            },
+        )
+
+    resolve_pending_ban_appeals(
+        db, product_id, reviewer_id, exclude_request_id=request_data.get("id")
+    )
 
 
 @router.delete("/{request_id}")
