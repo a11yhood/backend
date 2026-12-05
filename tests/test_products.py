@@ -1220,6 +1220,96 @@ def test_bulk_delete_accepts_search_filters_in_json_body(admin_client, clean_dat
     assert remaining_ids == {keep_id}
 
 
+def test_bulk_delete_user_submitted_source_leaves_other_sources(admin_client, clean_database):
+    """The admin UI's "User-Submitted -> Delete All" must only delete that source.
+
+    The frontend sends source=User-Submitted. The endpoint canonicalizes it against
+    supported_sources, so insert rows with whatever value it will actually search for.
+    """
+    from services.product_queries import canonicalize_sources
+
+    user_source = canonicalize_sources(clean_database, ["User-Submitted"])[0]
+    mine_ids = [str(uuid.uuid4()) for _ in range(2)]
+    other_ids = [str(uuid.uuid4()) for _ in range(2)]
+
+    _insert_products(
+        clean_database,
+        [
+            {
+                "id": pid,
+                "name": f"Submitted {i}",
+                "source": user_source,
+                "source_url": f"https://example.com/{pid}",
+                "created_by": None,
+            }
+            for i, pid in enumerate(mine_ids)
+        ]
+        + [
+            {
+                "id": pid,
+                "name": f"Scraped {i}",
+                "source": source,
+                "source_url": f"https://example.com/{pid}",
+            }
+            for i, (pid, source) in enumerate(zip(other_ids, ["Github", "OtherSource"], strict=True))
+        ],
+    )
+
+    resp = admin_client.post("/api/products/bulk-delete?source=User-Submitted")
+    assert resp.status_code == 200
+
+    rows = (
+        clean_database.table("products").select("id").in_("id", mine_ids + other_ids).execute()
+    )
+    assert {row["id"] for row in (rows.data or [])} == set(other_ids)
+
+
+def test_bulk_delete_skips_banned_products_unless_include_banned(admin_client, clean_database):
+    """Banned products are excluded from a source bulk delete by default.
+
+    The admin product list shows banned products, so a "delete everything from this
+    source" action has to pass include_banned=true to remove them too.
+    """
+    source_name = "BannedBulkSource"
+    live_id = str(uuid.uuid4())
+    banned_id = str(uuid.uuid4())
+    _insert_products(
+        clean_database,
+        [
+            {
+                "id": live_id,
+                "name": "Live",
+                "source": source_name,
+                "source_url": f"https://example.com/{live_id}",
+            },
+            {
+                "id": banned_id,
+                "name": "Banned",
+                "source": source_name,
+                "source_url": f"https://example.com/{banned_id}",
+                "banned": True,
+            },
+        ],
+    )
+
+    resp = admin_client.post(f"/api/products/bulk-delete?source={source_name}")
+    assert resp.status_code == 200
+    assert resp.json()["deleted_count"] == 1
+    remaining = clean_database.table("products").select("id").eq("source", source_name).execute()
+    assert {row["id"] for row in (remaining.data or [])} == {banned_id}
+
+    resp = admin_client.post(f"/api/products/bulk-delete?source={source_name}&include_banned=true")
+    assert resp.status_code == 200
+    assert resp.json()["deleted_count"] == 1
+    remaining = clean_database.table("products").select("id").eq("source", source_name).execute()
+    assert remaining.data == []
+
+
+def test_bulk_delete_include_banned_requires_admin(auth_client):
+    resp = auth_client.post("/api/products/bulk-delete?source=Github&include_banned=true")
+    assert resp.status_code == 403
+
+
 # ============================================================================
 # TESTS FOR STORY 3.1 & 3.4: PRODUCT SUBMISSION WITH URL CHECK
 # ============================================================================
