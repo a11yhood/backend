@@ -11,6 +11,16 @@ This file starts from the change below; prior history is not backfilled.
 
 ## [Unreleased]
 
+## [0.6.12] - 2026-12-06
+
+### Added
+
+- Users can ask for a product to be added to a collection they cannot edit. `POST /api/requests/` accepts a new request type, `collection-add-product`, with a `collection_id` and a `product_id`. The collection's owner, any of its editors, an admin or a moderator can approve or reject it; approving adds the product and does not make the requester an editor. A request is refused if the requester can already edit the collection, the product is already in it, the collection is private and not visible to the requester, or an identical request is already pending. **Requires migration `20261206_add_collection_add_product_request_type.sql`, applied before this release is deployed.**
+
+### Changed
+
+- `GET /api/requests/` also returns, for non-admins, the pending requests they can review for collections they own or edit. Owners see editor and add-product requests; editors see add-product requests only, because only owners can manage editors.
+
 ### Security
 
 - The backend refuses to open a database connection in `TEST_MODE` unless the Supabase project is listed in `ALLOWED_TEST_PROJECT_REFS`, from every entry point (server, tests and scripts), not only at server startup. CI now needs the repository variable `TEST_PROJECT_REF` (the test project's ref).
