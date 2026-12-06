@@ -21,6 +21,7 @@ from config import settings
 from models.product_queries import BulkDeleteRequest, ProductQueryDefinition
 from models.products import ProductCreate, ProductResponse, ProductUpdate
 from routers.collections import _populate_collection_relationships_bulk
+from routers.requests import resolve_pending_ban_appeals
 from services.auth import get_current_user, get_current_user_optional
 from services.database import get_db, wait_for_row_visibility
 from services.http_errors import server_error
@@ -1801,14 +1802,21 @@ async def ban_product(
     _ensure_moderator_or_admin(current_user)
 
     # Resolve slug to product ID; fall back to ID if provided
-    product_response = db.table("products").select("id").eq("slug", product_slug).limit(1).execute()
+    product_response = (
+        db.table("products").select("id, banned, banned_at").eq("slug", product_slug).limit(1).execute()
+    )
     if not product_response.data and _looks_like_uuid(product_slug):
         product_response = (
-            db.table("products").select("id").eq("id", product_slug).limit(1).execute()
+            db.table("products")
+            .select("id, banned, banned_at")
+            .eq("id", product_slug)
+            .limit(1)
+            .execute()
         )
     if not product_response.data:
         raise HTTPException(status_code=404, detail="Product not found")
-    product_id = product_response.data[0]["id"]
+    existing = product_response.data[0]
+    product_id = existing["id"]
 
     reason = None
     if payload:
@@ -1818,7 +1826,13 @@ async def ban_product(
         "banned": True,
         "banned_reason": reason,
         "banned_by": current_user.get("id"),
-        "banned_at": datetime.now(UTC).isoformat(),
+        # Banning an already-banned product only updates the reason: keeping the
+        # original time keeps pending appeals of that ban valid.
+        "banned_at": (
+            existing.get("banned_at")
+            if existing.get("banned") and existing.get("banned_at")
+            else datetime.now(UTC).isoformat()
+        ),
     }
 
     updated = db.table("products").update(update_data).eq("id", product_id).execute()
@@ -1857,6 +1871,9 @@ async def unban_product(
 
     if not updated.data:
         raise HTTPException(status_code=404, detail="Product not found")
+
+    # Anyone who appealed this ban gets their appeal marked as approved.
+    resolve_pending_ban_appeals(db, product_id, current_user.get("id"))
 
     product = updated.data[0]
     return _normalize_product(product, db)

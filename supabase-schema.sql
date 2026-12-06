@@ -420,7 +420,7 @@
   CREATE TABLE user_requests (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    type TEXT NOT NULL CHECK (type IN ('moderator', 'admin', 'product-ownership', 'source-domain', 'collection-ownership')),
+    type TEXT NOT NULL CHECK (type IN ('moderator', 'admin', 'product-ownership', 'source-domain', 'collection-ownership', 'ban-appeal')),
     reason TEXT,
     product_id UUID REFERENCES products(id) ON DELETE SET NULL,
     collection_id UUID REFERENCES collections(id) ON DELETE SET NULL,

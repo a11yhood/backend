@@ -11,6 +11,11 @@ This file starts from the change below; prior history is not backfilled.
 
 ## [Unreleased]
 
+### Added
+
+- Ban appeals ([a11yhood.github.io#509](https://github.com/a11yhood/a11yhood.github.io/issues/509)): any signed-in user can appeal a banned product with a `ban-appeal` request (`product_id` and a `reason` of at most 2000 characters). Admins and moderators review it; approving an appeal unbans the product and marks the product's other pending appeals approved, and unbanning a product directly does the same. An appeal filed before the current ban can't lift it, and a user whose appeal of the current ban was rejected can't file another. Banning an already-banned product now only updates the reason and keeps the original `banned_at`. Needs migration `20261204_add_ban_appeal_request_type.sql`.
+- `PATCH /api/requests/{request_id}` accepts an optional `reviewer_note` (at most 1000 characters), returned with the request, so reviewers can explain a decision.
+
 ### Security
 
 - The backend refuses to open a database connection in `TEST_MODE` unless the Supabase project is listed in `ALLOWED_TEST_PROJECT_REFS`, from every entry point (server, tests and scripts), not only at server startup. CI now needs the repository variable `TEST_PROJECT_REF` (the test project's ref).
