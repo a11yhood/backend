@@ -8,6 +8,7 @@ Tests the user experience for:
 - Admin approval/rejection of requests
 """
 
+import logging
 from datetime import datetime
 
 import pytest
@@ -1363,8 +1364,10 @@ def collection_editor_user(clean_database):
     yield user
     try:
         clean_database.table("users").delete().eq("id", user["id"]).execute()
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger(__name__).warning(
+            "Failed to delete editor test user %s: %s", user["id"], exc
+        )
 
 
 def test_editor_can_review_add_product_but_not_editor_requests(
@@ -1465,3 +1468,80 @@ def test_duplicate_pending_add_product_request_rejected(
     second = _request_add(client, auth_headers(test_user), collection["id"], test_product["id"])
     assert first.status_code == 201
     assert second.status_code == 400
+
+
+# ---------------------------------------------------------------------------
+# _append_product_to_collection: concurrency handling (no database needed)
+# ---------------------------------------------------------------------------
+
+
+class _FakeDb:
+    """Minimal stand-in for the db client, enough for _append_product_to_collection."""
+
+    def __init__(self, insert_failures):
+        self.insert_failures = insert_failures
+        self.insert_calls = 0
+        self.touched = 0
+
+    def table(self, name):
+        owner = self
+
+        class _Query:
+            fail = False
+
+            def insert(self, _row):
+                owner.insert_calls += 1
+                if owner.insert_failures > 0:
+                    owner.insert_failures -= 1
+                    self.fail = True
+                return self
+
+            def update(self, _row):
+                owner.touched += 1
+                return self
+
+            def eq(self, *_args):
+                return self
+
+            def execute(self):
+                if self.fail:
+                    raise RuntimeError("duplicate key value violates unique constraint")
+
+        return _Query()
+
+
+def _stub_collection_lookups(monkeypatch, existing):
+    from routers import requests as requests_router
+
+    monkeypatch.setattr(requests_router, "_existing_product_ids_in_collection", existing)
+    monkeypatch.setattr(requests_router, "_get_next_entry_position", lambda *_: 0)
+    return requests_router
+
+
+def test_append_retries_after_position_conflict(monkeypatch):
+    router = _stub_collection_lookups(monkeypatch, lambda *_: set())
+    db = _FakeDb(insert_failures=1)
+
+    router._append_product_to_collection(db, "c1", "p1")
+
+    assert db.insert_calls == 2
+    assert db.touched == 1
+
+
+def test_append_treats_concurrent_add_of_same_product_as_success(monkeypatch):
+    seen = iter([set(), {"p1"}])  # absent before the insert, present after the conflict
+    router = _stub_collection_lookups(monkeypatch, lambda *_: next(seen))
+    db = _FakeDb(insert_failures=1)
+
+    router._append_product_to_collection(db, "c1", "p1")
+
+    assert db.insert_calls == 1  # no second insert once the product is there
+
+
+def test_append_gives_up_after_repeated_failures(monkeypatch):
+    router = _stub_collection_lookups(monkeypatch, lambda *_: set())
+    db = _FakeDb(insert_failures=10)
+
+    with pytest.raises(RuntimeError):
+        router._append_product_to_collection(db, "c1", "p1", attempts=3)
+    assert db.insert_calls == 3

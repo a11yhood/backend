@@ -6,7 +6,8 @@ Handles user requests for elevated privileges and product ownership:
 - Product management/ownership requests
 - Collection editor requests and requests to add a product to a collection
 
-Security: Regular users see only their own requests; moderators/admins see all.
+Security: Regular users see their own requests, plus the requests they may review for
+collections they own or edit; moderators/admins see all.
 All approvals/rejections logged with reviewer ID and timestamp.
 """
 
@@ -97,8 +98,9 @@ def get_user_requests(
     """
     Get user requests with role-based filtering.
 
-    Security: Regular users see only their own requests.
-    Moderators and admins see all requests for review/approval.
+    Security: Regular users see their own requests, plus requests they may review for
+    collections they own or edit (owners: editor and add-product requests; editors:
+    add-product requests only). Moderators and admins see all requests.
     """
 
     def build_query():
@@ -121,13 +123,14 @@ def get_user_requests(
         row["id"]: row
         for row in (build_query().eq("user_id", current_user["id"]).execute().data or [])
     }
-    for collection_id, can_manage_editors in _reviewable_collections(
-        db, current_user["id"]
-    ).items():
-        collection_requests = build_query().eq("collection_id", collection_id).execute()
-        for row in collection_requests.data or []:
+    reviewable = _reviewable_collections(db, current_user["id"])
+    collection_ids = list(reviewable)
+    # One query per chunk, not per collection, so owning many collections stays cheap.
+    for start in range(0, len(collection_ids), 100):
+        chunk = collection_ids[start : start + 100]
+        for row in build_query().in_("collection_id", chunk).execute().data or []:
             if row["type"] == "collection-add-product" or (
-                row["type"] == "collection-ownership" and can_manage_editors
+                row["type"] == "collection-ownership" and reviewable.get(row["collection_id"])
             ):
                 rows[row["id"]] = row
 
@@ -388,6 +391,48 @@ def _validate_add_product_request(db, request: UserRequestCreate, current_user: 
         raise HTTPException(status_code=409, detail="Product is already in this collection")
 
 
+def _append_product_to_collection(
+    db, collection_id: str, product_id: str, attempts: int = 3
+) -> None:
+    """Append a product to a collection, tolerating concurrent writers.
+
+    `collection_entries` has a unique (collection_id, position) index and the next
+    position is computed here, so two writers can pick the same position and one
+    insert fails. On failure, look again: if the product is now present (another
+    reviewer added it) that is success; otherwise retry with a fresh position.
+    """
+    for attempt in range(1, attempts + 1):
+        if product_id in _existing_product_ids_in_collection(db, collection_id):
+            return  # Idempotent: already present, nothing to add.
+        try:
+            db.table("collection_entries").insert(
+                {
+                    "collection_id": collection_id,
+                    "kind": "product",
+                    "position": _get_next_entry_position(db, collection_id),
+                    "label": None,
+                    "product_id": product_id,
+                    "collection_ref_id": None,
+                    "blog_post_id": None,
+                    "query_json": None,
+                }
+            ).execute()
+        except Exception:
+            if attempt == attempts:
+                raise
+            logging.warning(
+                "Collection entry insert conflicted; retrying (attempt %s of %s)",
+                attempt,
+                attempts,
+                exc_info=True,
+            )
+            continue
+        db.table("collections").update({"updated_at": datetime.now(UTC).isoformat()}).eq(
+            "id", collection_id
+        ).execute()
+        return
+
+
 def _reviewable_collections(db, user_id: str) -> dict[str, bool]:
     """Collections whose requests this user may review, mapped to whether they own it.
 
@@ -612,23 +657,7 @@ def _grant_permission(db, request_data: dict, reviewer_id: str | None = None):
             raise HTTPException(
                 status_code=409, detail="The collection or product no longer exists"
             )
-        # Idempotent: approving twice must not add the product twice.
-        if product_id not in _existing_product_ids_in_collection(db, collection_id):
-            db.table("collection_entries").insert(
-                {
-                    "collection_id": collection_id,
-                    "kind": "product",
-                    "position": _get_next_entry_position(db, collection_id),
-                    "label": None,
-                    "product_id": product_id,
-                    "collection_ref_id": None,
-                    "blog_post_id": None,
-                    "query_json": None,
-                }
-            ).execute()
-            db.table("collections").update({"updated_at": datetime.now(UTC).isoformat()}).eq(
-                "id", collection_id
-            ).execute()
+        _append_product_to_collection(db, collection_id, product_id)
 
     elif request_type in ["moderator", "admin"]:
         # Prefer the admin_update_user_role RPC to satisfy DB trigger/policy checks.
