@@ -1226,3 +1226,242 @@ def test_product_management_request_updates_managers_and_owned_products(
     assert owned_products_response.status_code == 200
     owned_products = owned_products_response.json().get("products", [])
     assert any(p["id"] == test_product["id"] for p in owned_products)
+
+
+# ---------------------------------------------------------------------------
+# collection-add-product requests
+# ---------------------------------------------------------------------------
+
+
+def _make_collection(client, headers, name, is_public=True):
+    response = client.post(
+        "/api/collections", headers=headers, json={"name": name, "is_public": is_public}
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _request_add(client, headers, collection_id, product_id):
+    return client.post(
+        "/api/requests/",
+        headers=headers,
+        json={
+            "type": "collection-add-product",
+            "collection_id": collection_id,
+            "product_id": product_id,
+            "reason": "Fits this collection",
+        },
+    )
+
+
+def test_add_product_request_requires_collection_and_product(
+    client, test_user, test_user_2, test_product, auth_headers
+):
+    collection = _make_collection(client, auth_headers(test_user_2), "Needs Both")
+    missing_product = client.post(
+        "/api/requests/",
+        headers=auth_headers(test_user),
+        json={"type": "collection-add-product", "collection_id": collection["id"]},
+    )
+    missing_collection = client.post(
+        "/api/requests/",
+        headers=auth_headers(test_user),
+        json={"type": "collection-add-product", "product_id": test_product["id"]},
+    )
+    assert missing_product.status_code == 400
+    assert missing_collection.status_code == 400
+
+
+def test_owner_approves_add_product_request_and_product_is_added(
+    client, test_user, test_user_2, test_product, auth_headers
+):
+    collection = _make_collection(client, auth_headers(test_user_2), "Owner Approves")
+    created = _request_add(client, auth_headers(test_user), collection["id"], test_product["id"])
+    assert created.status_code == 201
+    request_id = created.json()["id"]
+
+    # The owner sees the request without being an admin.
+    listed = client.get("/api/requests/", headers=auth_headers(test_user_2))
+    assert request_id in [r["id"] for r in listed.json()]
+
+    approve = client.patch(
+        f"/api/requests/{request_id}",
+        json={"status": "approved"},
+        headers=auth_headers(test_user_2),
+    )
+    assert approve.status_code == 200
+
+    after = client.get(f"/api/collections/{collection['slug']}", headers=auth_headers(test_user_2))
+    assert test_product["id"] in after.json()["product_ids"]
+
+    # Approving never made the requester an editor.
+    edit = client.put(
+        f"/api/collections/{collection['id']}",
+        headers=auth_headers(test_user),
+        json={"description": "Should not be allowed"},
+    )
+    assert edit.status_code == 403
+
+
+def test_rejected_add_product_request_does_not_add_product(
+    client, test_user, test_user_2, test_product, auth_headers
+):
+    collection = _make_collection(client, auth_headers(test_user_2), "Owner Rejects")
+    request_id = _request_add(
+        client, auth_headers(test_user), collection["id"], test_product["id"]
+    ).json()["id"]
+    reject = client.patch(
+        f"/api/requests/{request_id}",
+        json={"status": "rejected"},
+        headers=auth_headers(test_user_2),
+    )
+    assert reject.status_code == 200
+    after = client.get(f"/api/collections/{collection['slug']}", headers=auth_headers(test_user_2))
+    assert test_product["id"] not in after.json()["product_ids"]
+
+
+def test_non_owner_cannot_review_add_product_request(
+    client, test_user, test_user_2, test_admin, test_product, auth_headers
+):
+    collection = _make_collection(client, auth_headers(test_user_2), "Strangers Cannot Review")
+    request_id = _request_add(
+        client, auth_headers(test_user), collection["id"], test_product["id"]
+    ).json()["id"]
+    # The requester can't approve their own request.
+    own = client.patch(
+        f"/api/requests/{request_id}",
+        json={"status": "approved"},
+        headers=auth_headers(test_user),
+    )
+    assert own.status_code == 403
+    # An admin can.
+    admin = client.patch(
+        f"/api/requests/{request_id}",
+        json={"status": "approved"},
+        headers=auth_headers(test_admin),
+    )
+    assert admin.status_code == 200
+
+
+@pytest.fixture
+def collection_editor_user(clean_database):
+    """A regular (non-admin, non-moderator) user who will be made a collection editor."""
+    from uuid import uuid4
+
+    from services.database import wait_for_row_visibility
+
+    user_data = {
+        "id": str(uuid4()),
+        "github_id": "test-user-editor-3",
+        "username": "testeditor3",
+        "email": "editor3@example.com",
+        "display_name": "Test Editor 3",
+        "role": "user",
+    }
+    user = clean_database.table("users").insert(user_data).execute().data[0]
+    user = wait_for_row_visibility(clean_database, "users", "id", user["id"]) or user
+    yield user
+    try:
+        clean_database.table("users").delete().eq("id", user["id"]).execute()
+    except Exception:
+        pass
+
+
+def test_editor_can_review_add_product_but_not_editor_requests(
+    client, test_user, test_user_2, collection_editor_user, test_product, auth_headers
+):
+    """Editors may approve additions to their collection, but can't grant editor access."""
+    owner, requester, editor = test_user_2, test_user, collection_editor_user
+    collection = _make_collection(client, auth_headers(owner), "Editor Reviews")
+    added = client.post(
+        f"/api/collections/{collection['id']}/editors/{editor['id']}",
+        headers=auth_headers(owner),
+    )
+    assert added.status_code == 200
+
+    add_request_id = _request_add(
+        client, auth_headers(requester), collection["id"], test_product["id"]
+    ).json()["id"]
+    editor_request_id = client.post(
+        "/api/requests/",
+        headers=auth_headers(requester),
+        json={"type": "collection-ownership", "collection_id": collection["id"]},
+    ).json()["id"]
+
+    # The editor sees the add-product request but not the editor request.
+    visible = {r["id"] for r in client.get("/api/requests/", headers=auth_headers(editor)).json()}
+    assert add_request_id in visible
+    assert editor_request_id not in visible
+
+    # The editor can't approve (or reject) an editor request...
+    for status in ("approved", "rejected"):
+        refused = client.patch(
+            f"/api/requests/{editor_request_id}",
+            json={"status": status},
+            headers=auth_headers(editor),
+        )
+        assert refused.status_code == 403
+
+    # ...but can approve the add-product request, which adds the product.
+    approved = client.patch(
+        f"/api/requests/{add_request_id}",
+        json={"status": "approved"},
+        headers=auth_headers(editor),
+    )
+    assert approved.status_code == 200
+    after = client.get(f"/api/collections/{collection['slug']}", headers=auth_headers(owner))
+    assert test_product["id"] in after.json()["product_ids"]
+
+
+def test_unrelated_user_cannot_see_or_review_add_product_request(
+    client, test_user, test_user_2, collection_editor_user, test_product, auth_headers
+):
+    """A user with no role on the collection neither sees nor decides its requests."""
+    stranger = collection_editor_user  # not made an editor in this test
+    collection = _make_collection(client, auth_headers(test_user_2), "Strangers")
+    request_id = _request_add(
+        client, auth_headers(test_user), collection["id"], test_product["id"]
+    ).json()["id"]
+
+    visible = {r["id"] for r in client.get("/api/requests/", headers=auth_headers(stranger)).json()}
+    assert request_id not in visible
+    refused = client.patch(
+        f"/api/requests/{request_id}",
+        json={"status": "approved"},
+        headers=auth_headers(stranger),
+    )
+    assert refused.status_code == 403
+
+
+def test_cannot_request_add_when_you_can_edit_or_product_already_in_collection(
+    client, test_user, test_user_2, test_product, auth_headers
+):
+    own = _make_collection(client, auth_headers(test_user), "Mine")
+    direct = _request_add(client, auth_headers(test_user), own["id"], test_product["id"])
+    assert direct.status_code == 400
+
+    theirs = _make_collection(client, auth_headers(test_user_2), "Theirs")
+    client.post(
+        f"/api/collections/{theirs['id']}/products/{test_product['id']}",
+        headers=auth_headers(test_user_2),
+    )
+    duplicate = _request_add(client, auth_headers(test_user), theirs["id"], test_product["id"])
+    assert duplicate.status_code == 409
+
+
+def test_cannot_request_add_to_private_collection_you_cannot_see(
+    client, test_user, test_user_2, test_product, auth_headers
+):
+    private = _make_collection(client, auth_headers(test_user_2), "Secret", is_public=False)
+    response = _request_add(client, auth_headers(test_user), private["id"], test_product["id"])
+    assert response.status_code == 404
+
+
+def test_duplicate_pending_add_product_request_rejected(
+    client, test_user, test_user_2, test_product, auth_headers
+):
+    collection = _make_collection(client, auth_headers(test_user_2), "No Duplicates")
+    first = _request_add(client, auth_headers(test_user), collection["id"], test_product["id"])
+    second = _request_add(client, auth_headers(test_user), collection["id"], test_product["id"])
+    assert first.status_code == 201
+    assert second.status_code == 400
