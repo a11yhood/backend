@@ -646,6 +646,61 @@ GET /api/products/owner/:userId
 ]
 ```
 
+### Get Suggested Tags
+
+```http
+GET /api/products/:id/tag-suggestions
+```
+
+Tags suggested from the product's name and description by a word list in `services/tag_suggester.py` (no generative AI). Computed on each request, not stored. Leaves out tags the product has and tags someone already accepted or rejected for it. A banned product gets an empty list.
+
+**Permissions:** Public
+
+**Parameters:**
+- `id`: Product ID (UUID)
+
+**Response:**
+```json
+{
+  "product_id": "prod-1",
+  "suggestions": [
+    {"tag": "wheelchair", "field": "name", "matched_text": "wheelchair", "method": "lexicon"},
+    {"tag": "mobility aid", "field": "description", "matched_text": "limited mobility", "method": "lexicon"}
+  ]
+}
+```
+
+`field` is where the words were found (`name` or `description`); `matched_text` is the words that suggested the tag, lowercased.
+
+### Review a Suggested Tag
+
+```http
+POST /api/products/:id/tag-suggestions/review
+```
+
+Accept or reject one suggestion. Accepting adds the tag to the product, reusing an existing tag whose name differs only in case or spacing. Either way the decision is stored in `tag_suggestion_reviews` (one per product and tag), so the tag isn't suggested for this product again.
+
+**Permissions:** Any signed-in user (not only the product's editors). Rate limited to 60 per minute.
+
+**Request Body:**
+```json
+{"tag": "wheelchair", "decision": "accepted"}
+```
+
+`decision` is `accepted` or `rejected`.
+
+**Response:**
+```json
+{"product_id": "prod-1", "tag": "wheelchair", "decision": "accepted", "tags": ["wheelchair"]}
+```
+
+`tags` is the product's tags after the review.
+
+**Errors:**
+- `404`: product not found
+- `403`: product is banned
+- `409`: the tag isn't suggested for this product any more (the product changed, or someone reviewed it first); reload the suggestions
+
 ---
 
 ## Ratings

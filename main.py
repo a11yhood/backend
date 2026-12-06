@@ -29,6 +29,7 @@ from routers import (
     requests,
     scrapers,
     sources,
+    tag_suggestions,
     users,
 )
 from services.auth import ensure_moderator_or_admin, get_current_user
@@ -564,6 +565,7 @@ async def get_scheduled_scrapers(current_user: dict = Depends(get_current_user))
 
 
 # Include routers
+app.include_router(tag_suggestions.router)
 app.include_router(products.router)
 app.include_router(ratings.router)
 app.include_router(discussions.router)

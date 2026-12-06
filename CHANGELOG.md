@@ -11,6 +11,10 @@ This file starts from the change below; prior history is not backfilled.
 
 ## [Unreleased]
 
+### Added
+
+- Suggested tags with human review (a11yhood.github.io#510). `GET /api/products/{id}/tag-suggestions` suggests accessibility tags from a product's name and description using a word list (`services/tag_suggester.py`); no generative AI or API key. Anyone signed in can accept or reject a suggestion with `POST /api/products/{id}/tag-suggestions/review`; accepting adds the tag. Decisions are stored in the new `tag_suggestion_reviews` table, so a tag is suggested and reviewed once per product. Needs migration `20261205_add_tag_suggestion_reviews.sql`.
+
 ### Security
 
 - The backend refuses to open a database connection in `TEST_MODE` unless the Supabase project is listed in `ALLOWED_TEST_PROJECT_REFS`, from every entry point (server, tests and scripts), not only at server startup. CI now needs the repository variable `TEST_PROJECT_REF` (the test project's ref).

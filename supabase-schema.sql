@@ -398,6 +398,20 @@
     UNIQUE(product_id, tag_id)
   );
 
+  -- Decisions on suggested tags (a11yhood.github.io#510); suggestions themselves aren't stored
+  CREATE TABLE tag_suggestion_reviews (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    product_id UUID NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    tag_name TEXT NOT NULL,
+    decision TEXT NOT NULL CHECK (decision IN ('accepted', 'rejected')),
+    method TEXT NOT NULL DEFAULT 'lexicon',
+    field TEXT,
+    matched_text TEXT,
+    reviewed_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    reviewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE(product_id, tag_name)
+  );
+
   -- ============================================================================
   -- SCRAPING LOGS TABLE
   -- ============================================================================
@@ -466,6 +480,7 @@
   CREATE INDEX idx_tags_name ON tags(name);
   CREATE INDEX idx_product_tags_product ON product_tags(product_id);
   CREATE INDEX idx_product_tags_tag ON product_tags(tag_id);
+  CREATE INDEX idx_tag_suggestion_reviews_reviewed_by ON tag_suggestion_reviews(reviewed_by);
 
   -- Product URLs
   CREATE INDEX idx_product_urls_product ON product_urls(product_id);
@@ -520,6 +535,7 @@
   ALTER TABLE oauth_configs ENABLE ROW LEVEL SECURITY;
   ALTER TABLE tags ENABLE ROW LEVEL SECURITY;
   ALTER TABLE product_tags ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE tag_suggestion_reviews ENABLE ROW LEVEL SECURITY;
   ALTER TABLE product_urls ENABLE ROW LEVEL SECURITY;
   ALTER TABLE product_editors ENABLE ROW LEVEL SECURITY;
   ALTER TABLE collection_editors ENABLE ROW LEVEL SECURITY;
