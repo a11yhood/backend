@@ -4,8 +4,10 @@ Handles user requests for elevated privileges and product ownership:
 - Moderator status requests
 - Admin status requests (reviewed by admins only)
 - Product management/ownership requests
+- Collection editor requests and requests to add a product to a collection
 
-Security: Regular users see only their own requests; moderators/admins see all.
+Security: Regular users see their own requests, plus the requests they may review for
+collections they own or edit; moderators/admins see all.
 All approvals/rejections logged with reviewer ID and timestamp.
 """
 
@@ -16,6 +18,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, model_validator
 
 from config import get_settings
+from routers.collections import (
+    _can_edit_collection,
+    _existing_product_ids_in_collection,
+    _get_next_entry_position,
+)
 from services.auth import get_current_user
 from services.database import get_db, wait_for_row_visibility
 from services.http_errors import server_error
@@ -27,7 +34,7 @@ router = APIRouter(prefix="/api/requests", tags=["requests"])
 
 
 class UserRequestCreate(BaseModel):
-    type: str  # 'moderator', 'admin', 'product-ownership', 'source-domain', 'collection-ownership'
+    type: str  # 'moderator', 'admin', 'product-ownership', 'source-domain', 'collection-ownership', 'collection-add-product'
     product_id: str | None = None
     collection_id: str | None = None
     reason: str | None = Field(
@@ -91,29 +98,44 @@ def get_user_requests(
     """
     Get user requests with role-based filtering.
 
-    Security: Regular users see only their own requests.
-    Moderators and admins see all requests for review/approval.
+    Security: Regular users see their own requests, plus requests they may review for
+    collections they own or edit (owners: editor and add-product requests; editors:
+    add-product requests only). Moderators and admins see all requests.
     """
-    query = db.table("user_requests").select("*")
 
-    # Regular users can only see their own requests
+    def build_query():
+        q = db.table("user_requests").select("*")
+        if status:
+            q = q.eq("status", status)
+        if type:
+            q = q.eq("type", type)
+        return q
+
     # Moderators and admins can see all requests
     user_role = current_user.get("role", "user")
-    if user_role not in ["admin", "moderator"]:
-        query = query.eq("user_id", current_user["id"])
+    if user_role in ["admin", "moderator"]:
+        response = build_query().order("created_at", desc=True).execute()
+        return [_to_response_row(row) for row in (response.data or [])]
 
-    # Filter by status if provided
-    if status:
-        query = query.eq("status", status)
+    # Regular users see their own requests, plus requests they can review
+    # for collections they own or edit.
+    rows = {
+        row["id"]: row
+        for row in (build_query().eq("user_id", current_user["id"]).execute().data or [])
+    }
+    reviewable = _reviewable_collections(db, current_user["id"])
+    collection_ids = list(reviewable)
+    # One query per chunk, not per collection, so owning many collections stays cheap.
+    for start in range(0, len(collection_ids), 100):
+        chunk = collection_ids[start : start + 100]
+        for row in build_query().in_("collection_id", chunk).execute().data or []:
+            if row["type"] == "collection-add-product" or (
+                row["type"] == "collection-ownership" and reviewable.get(row["collection_id"])
+            ):
+                rows[row["id"]] = row
 
-    # Filter by type if provided
-    if type:
-        query = query.eq("type", type)
-
-    query = query.order("created_at", desc=True)
-
-    response = query.execute()
-    return [_to_response_row(row) for row in (response.data or [])]
+    ordered = sorted(rows.values(), key=lambda r: r.get("created_at") or "", reverse=True)
+    return [_to_response_row(row) for row in ordered]
 
 
 @router.get("/me", response_model=list[UserRequestResponse])
@@ -156,6 +178,7 @@ def create_user_request(
         "product-ownership",
         "source-domain",
         "collection-ownership",
+        "collection-add-product",
     ]
     if request.type not in valid_types:
         raise HTTPException(
@@ -175,7 +198,15 @@ def create_user_request(
             status_code=400, detail="Collection ownership requests must include a collection_id"
         )
 
-    if request.type == "collection-ownership":
+    if request.type == "collection-add-product" and (
+        not request.collection_id or not request.product_id
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Add-to-collection requests must include a collection_id and a product_id",
+        )
+
+    if request.type in COLLECTION_REQUEST_TYPES:
         if not wait_for_row_visibility(
             db,
             "collections",
@@ -184,6 +215,11 @@ def create_user_request(
             select="id",
         ):
             raise HTTPException(status_code=404, detail="Collection not found")
+
+    if request.type == "collection-add-product":
+        if not wait_for_row_visibility(db, "products", "id", request.product_id, select="id"):
+            raise HTTPException(status_code=404, detail="Product not found")
+        _validate_add_product_request(db, request, current_user)
 
     if request.type == "product-ownership" and request.product_id:
         if not wait_for_row_visibility(db, "products", "id", request.product_id, select="id"):
@@ -236,6 +272,10 @@ def create_user_request(
         existing_query = existing_query.eq("product_id", request.product_id)
     elif request.type == "collection-ownership":
         existing_query = existing_query.eq("collection_id", request.collection_id)
+    elif request.type == "collection-add-product":
+        existing_query = existing_query.eq("collection_id", request.collection_id).eq(
+            "product_id", request.product_id
+        )
 
     existing_response = existing_query.execute()
 
@@ -298,7 +338,10 @@ def create_user_request(
                     db.table("users").upsert(user_seed, on_conflict="id").execute()
                     response = db.table("user_requests").insert(request_data).execute()
                 except Exception as retry_exc:
-                    logger.error(f"Error creating user request after user rehydrate: {retry_exc}", exc_info=True)
+                    logger.error(
+                        f"Error creating user request after user rehydrate: {retry_exc}",
+                        exc_info=True,
+                    )
                     raise server_error("Failed to create request", retry_exc, status_code=500)
             else:
                 logger.error(f"Error creating user request: {message}", exc_info=True)
@@ -320,6 +363,92 @@ def create_user_request(
 
 
 ROLE_REQUEST_TYPES = {"admin", "moderator"}
+COLLECTION_REQUEST_TYPES = {"collection-ownership", "collection-add-product"}
+
+
+def _validate_add_product_request(db, request: UserRequestCreate, current_user: dict) -> None:
+    """Reject add-to-collection requests that would be pointless or unauthorized."""
+    collection_rows = (
+        db.table("collections")
+        .select("id, user_id, is_public")
+        .eq("id", request.collection_id)
+        .limit(1)
+        .execute()
+        .data
+    )
+    collection = collection_rows[0] if collection_rows else None
+    if not collection:
+        raise HTTPException(status_code=404, detail="Collection not found")
+    if not collection.get("is_public") and not _can_edit_collection(db, collection, current_user):
+        # Don't reveal private collections to people who can't see them.
+        raise HTTPException(status_code=404, detail="Collection not found")
+    if _can_edit_collection(db, collection, current_user):
+        raise HTTPException(
+            status_code=400,
+            detail="You can edit this collection, so you can add the product directly",
+        )
+    if request.product_id in _existing_product_ids_in_collection(db, request.collection_id):
+        raise HTTPException(status_code=409, detail="Product is already in this collection")
+
+
+def _append_product_to_collection(
+    db, collection_id: str, product_id: str, attempts: int = 3
+) -> None:
+    """Append a product to a collection, tolerating concurrent writers.
+
+    `collection_entries` has a unique (collection_id, position) index and the next
+    position is computed here, so two writers can pick the same position and one
+    insert fails. On failure, look again: if the product is now present (another
+    reviewer added it) that is success; otherwise retry with a fresh position.
+    """
+    for attempt in range(1, attempts + 1):
+        if product_id in _existing_product_ids_in_collection(db, collection_id):
+            return  # Idempotent: already present, nothing to add.
+        try:
+            db.table("collection_entries").insert(
+                {
+                    "collection_id": collection_id,
+                    "kind": "product",
+                    "position": _get_next_entry_position(db, collection_id),
+                    "label": None,
+                    "product_id": product_id,
+                    "collection_ref_id": None,
+                    "blog_post_id": None,
+                    "query_json": None,
+                }
+            ).execute()
+        except Exception:
+            if attempt == attempts:
+                raise
+            logging.warning(
+                "Collection entry insert conflicted; retrying (attempt %s of %s)",
+                attempt,
+                attempts,
+                exc_info=True,
+            )
+            continue
+        db.table("collections").update({"updated_at": datetime.now(UTC).isoformat()}).eq(
+            "id", collection_id
+        ).execute()
+        return
+
+
+def _reviewable_collections(db, user_id: str) -> dict[str, bool]:
+    """Collections whose requests this user may review, mapped to whether they own it.
+
+    Owners review editor requests and add-product requests; editors review
+    add-product requests only (editors can't manage other editors).
+    """
+    result: dict[str, bool] = {}
+    editor_rows = (
+        db.table("collection_editors").select("collection_id").eq("user_id", user_id).execute()
+    )
+    for row in editor_rows.data or []:
+        result[row["collection_id"]] = False
+    owned = db.table("collections").select("id").eq("user_id", user_id).execute()
+    for row in owned.data or []:
+        result[row["id"]] = True
+    return result
 
 
 def _can_review_request(current_user: dict, request_data: dict, db) -> bool:
@@ -327,22 +456,27 @@ def _can_review_request(current_user: dict, request_data: dict, db) -> bool:
     if user_role in ["admin", "moderator"]:
         return True
 
-    if request_data.get("type") != "collection-ownership":
+    request_type = request_data.get("type")
+    if request_type not in COLLECTION_REQUEST_TYPES:
         return False
 
     collection_id = request_data.get("collection_id")
     if not collection_id:
         return False
 
-    owner_check = (
-        db.table("collections")
-        .select("id")
-        .eq("id", collection_id)
-        .eq("user_id", current_user["id"])
-        .limit(1)
-        .execute()
+    collection_rows = (
+        db.table("collections").select("id, user_id").eq("id", collection_id).limit(1).execute()
     )
-    return bool(owner_check.data)
+    if not collection_rows.data:
+        return False
+    collection = collection_rows.data[0]
+    if collection.get("user_id") == current_user["id"]:
+        return True
+
+    # Editors may approve additions to their collection, but not new editors.
+    return request_type == "collection-add-product" and _can_edit_collection(
+        db, collection, current_user
+    )
 
 
 def _is_unowned_product(db, product_id: str) -> bool:
@@ -420,7 +554,7 @@ def update_user_request(
     if not _can_review_request(current_user, request_data, db):
         raise HTTPException(
             status_code=403,
-            detail="Admin or moderator access required (collection owners can review collection-ownership requests)",
+            detail="Admin or moderator access required (collection owners and editors can review requests for their collections)",
         )
 
     user_role = current_user.get("role", "user")
@@ -514,6 +648,16 @@ def _grant_permission(db, request_data: dict, reviewer_id: str | None = None):
             owner_data,
             on_conflict="collection_id,user_id",
         ).execute()
+
+    elif request_type == "collection-add-product":
+        collection_id = request_data.get("collection_id")
+        product_id = request_data.get("product_id")
+        if not collection_id or not product_id:
+            # The collection or product was deleted after the request was made.
+            raise HTTPException(
+                status_code=409, detail="The collection or product no longer exists"
+            )
+        _append_product_to_collection(db, collection_id, product_id)
 
     elif request_type in ["moderator", "admin"]:
         # Prefer the admin_update_user_role RPC to satisfy DB trigger/policy checks.
