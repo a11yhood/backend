@@ -9,12 +9,12 @@ dependencies = [
     "apscheduler>=3.11.3",
     "beautifulsoup4>=4.15.0",
     "bleach>=6.4.0",
-    "cachetools<8",
-    "fastapi>=0.165.0",
-    "httpx>=0.28.1",
-    "lxml>=6.1.2",
+    "cachetools<9",
+    "fastapi>=0.165.1",
+    "httpx>=0.29.0",
+    "lxml>=6.2.1",
     "pydantic>=2.14.4",
-    "pydantic-settings>=2.16.3",
+    "pydantic-settings>=2.16.4",
     "python-dotenv>=1.2.4",
     "pillow>=13.0.0",
     "python-multipart>=0.0.34",
@@ -24,7 +24,7 @@ dependencies = [
     "slowapi>=0.1.10",
     "sqlalchemy>=2.1.9",
     "supabase>=2.34.1",
-    "uvicorn[standard]>=0.52.4",
+    "uvicorn[standard]>=0.55.0",
     "websockets<18",
 ]
 
@@ -47,7 +47,7 @@ known-first-party = ["models", "routers", "scrapers", "services", "migrations"]
 dev = [
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
-    "pandas>=3.1.1",
-    "matplotlib>=3.11.1",
+    "pandas>=3.1.2",
+    "matplotlib>=3.11.2",
     "ruff>=0.17.6",
 ]
