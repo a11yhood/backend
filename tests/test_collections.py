@@ -858,6 +858,40 @@ class TestGetCollectionDetails:
         assert test_product["slug"] in data["product_slugs"]
 
 
+class TestCollectionUpdateSlugStability:
+    """Editing a collection must not rename its slug unless the name changes."""
+
+    def test_resending_unchanged_name_keeps_slug(self, client, test_user, auth_headers):
+        created = client.post(
+            "/api/collections", headers=auth_headers(test_user), json={"name": "Stable Slug Test"}
+        ).json()
+
+        response = client.put(
+            f"/api/collections/{created['id']}",
+            headers=auth_headers(test_user),
+            json={"name": "Stable Slug Test", "description": "New description"},
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["slug"] == created["slug"]
+        assert data["description"] == "New description"
+
+    def test_changing_name_still_regenerates_slug(self, client, test_user, auth_headers):
+        created = client.post(
+            "/api/collections", headers=auth_headers(test_user), json={"name": "Old Slug Name"}
+        ).json()
+
+        response = client.put(
+            f"/api/collections/{created['id']}",
+            headers=auth_headers(test_user),
+            json={"name": "Brand New Slug Name"},
+        )
+
+        assert response.status_code == 200
+        assert response.json()["slug"] == "brand-new-slug-name"
+
+
 class TestCollectionWriteEndpointsRequireUuid:
     """Writes on a collection (or its relationships) require the UUID id, not
     a slug: a collection's slug is regenerated whenever its name changes

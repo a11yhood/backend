@@ -25,7 +25,7 @@ from models.collections import (
 from services.auth import get_current_user, get_current_user_optional
 from services.database import get_db, wait_for_row_visibility
 from services.http_errors import server_error
-from services.id_generator import generate_id_with_uniqueness_check
+from services.id_generator import generate_id_with_uniqueness_check, normalize_to_snake_case
 from services.product_queries import fetch_filtered_product_ids, prepare_product_filters
 from services.ratings import compute_display_rating
 
@@ -794,10 +794,15 @@ async def update_collection(
     update_data = {}
     if collection_data.name is not None:
         update_data["name"] = collection_data.name
-        # Regenerate slug when name changes
-        update_data["slug"] = generate_id_with_uniqueness_check(
-            collection_data.name, db, "collections", column="slug"
-        )
+        # Regenerate slug only when the name actually changes. Clients often resend
+        # the unchanged name with a description edit; regenerating then collides with
+        # the collection's own slug and renames it to "<slug>-2", breaking its URL.
+        current_slug = collection.get("slug")
+        name_changed = collection_data.name != collection.get("name")
+        if name_changed and normalize_to_snake_case(collection_data.name) != current_slug:
+            update_data["slug"] = generate_id_with_uniqueness_check(
+                collection_data.name, db, "collections", column="slug"
+            )
     if collection_data.description is not None:
         update_data["description"] = collection_data.description
     if collection_data.is_public is not None:
