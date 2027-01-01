@@ -56,20 +56,19 @@ async def handle_exception(request: Request, exc: Exception) -> JSONResponse:
         )
 
     # Add CORS headers to error responses so frontend can receive them
-    origin = request.headers.get("origin")
-    if origin:
-        # Import here to avoid circular dependency
-        from main import get_cors_origins
+    # Import here to avoid circular dependency
+    from main import _request_origin_if_allowed
 
-        allowed_origins = get_cors_origins()
-        if origin in allowed_origins:
-            response.headers["Access-Control-Allow-Origin"] = origin
-            response.headers["Access-Control-Allow-Credentials"] = "true"
-            response.headers["Access-Control-Allow-Methods"] = (
-                "GET, POST, PUT, DELETE, PATCH, OPTIONS"
-            )
-            response.headers["Access-Control-Allow-Headers"] = (
-                "authorization, content-type, x-forwarded-authorization"
-            )
+    allowed_origin = _request_origin_if_allowed(request)
+    if allowed_origin:
+        response.headers["Access-Control-Allow-Origin"] = allowed_origin
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        response.headers["Vary"] = "Origin"
+        response.headers["Access-Control-Allow-Methods"] = (
+            "GET, POST, PUT, DELETE, PATCH, OPTIONS"
+        )
+        response.headers["Access-Control-Allow-Headers"] = (
+            "authorization, content-type, x-forwarded-authorization"
+        )
 
     return response

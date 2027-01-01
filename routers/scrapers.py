@@ -28,7 +28,7 @@ from scrapers.thingiverse import ThingiverseScraper
 from services.auth import ensure_moderator_or_admin, get_current_user
 from services.database import get_db
 from services.http_errors import server_error
-from services.id_generator import normalize_to_snake_case
+from services.id_generator import generate_id_with_uniqueness_check, normalize_to_snake_case
 from services.image_references import get_or_create_image_id, resolve_image_value
 from services.limiter import limiter
 from services.scraper_registry import SCRAPERS, is_scraper, requires_oauth, uses_oauth
@@ -521,10 +521,11 @@ async def load_url(
 
     # Remove None values
     db_insert = {k: v for k, v in db_data.items() if v is not None}
-    # Ensure slug exists for Supabase; SQLite adapter also handles slugs but this keeps parity
+    # Ensure a unique slug exists for Supabase; SQLite adapter also handles slugs but this keeps parity
     if "slug" not in db_insert or not db_insert.get("slug"):
-        base = db_insert.get("name") or db_insert.get("source_url") or "product"
-        db_insert["slug"] = normalize_to_snake_case(base) or "product"
+        raw_base = db_insert.get("name") or db_insert.get("source_url") or "product"
+        base = normalize_to_snake_case(raw_base) or "product"
+        db_insert["slug"] = generate_id_with_uniqueness_check(base, db, "products", column="slug")
 
     response = db.table("products").insert(db_insert).execute()
 
