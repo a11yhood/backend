@@ -491,6 +491,8 @@ async def update_user_role(
         error_msg = str(e)
         if "Only admins can change roles" in error_msg:
             raise HTTPException(status_code=403, detail="Only admins can change roles")
+        elif "Cannot remove the last admin" in error_msg:
+            raise HTTPException(status_code=400, detail="Cannot remove the last admin")
         elif "User not found" in error_msg:
             raise HTTPException(status_code=404, detail="User not found")
         elif "Invalid role" in error_msg:
