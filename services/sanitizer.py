@@ -1,17 +1,18 @@
 """Content sanitization to prevent XSS attacks.
 
-Uses bleach library to sanitize HTML content while preserving safe formatting.
+Uses nh3 (Python bindings for Mozilla's ammonia HTML sanitizer) to sanitize HTML
+content while preserving safe formatting.
 All user-generated content should be sanitized before storage.
 """
 
 import re
 from urllib.parse import urlparse
 
-import bleach
+import nh3
 
 # Allowed HTML tags for markdown rendering
 # These are safe tags that won't execute scripts
-ALLOWED_TAGS = [
+ALLOWED_TAGS: set[str] = {
     "p",
     "br",
     "strong",
@@ -31,17 +32,17 @@ ALLOWED_TAGS = [
     "li",
     "a",
     "img",
-]
-
-# Allowed attributes for each tag
-ALLOWED_ATTRIBUTES = {
-    "a": ["href", "title"],
-    "img": ["src", "alt", "title"],
-    "code": ["class"],  # For syntax highlighting
 }
 
-# Allowed URL protocols
-ALLOWED_PROTOCOLS = ["http", "https", "mailto"]
+# Allowed attributes for each tag
+ALLOWED_ATTRIBUTES: dict[str, set[str]] = {
+    "a": {"href", "title"},
+    "img": {"src", "alt", "title"},
+    "code": {"class"},  # For syntax highlighting
+}
+
+# Allowed URL schemes
+ALLOWED_PROTOCOLS: set[str] = {"http", "https", "mailto"}
 
 
 def sanitize_html(content: str | None) -> str | None:
@@ -59,12 +60,12 @@ def sanitize_html(content: str | None) -> str | None:
     if not content:
         return content
 
-    return bleach.clean(
+    return nh3.clean(
         content,
         tags=ALLOWED_TAGS,
         attributes=ALLOWED_ATTRIBUTES,
-        protocols=ALLOWED_PROTOCOLS,
-        strip=True,  # Remove disallowed tags entirely
+        url_schemes=ALLOWED_PROTOCOLS,
+        link_rel="noopener noreferrer",
     )
 
 
@@ -83,7 +84,7 @@ def sanitize_text(content: str | None) -> str | None:
     if not content:
         return content
 
-    return bleach.clean(content, tags=[], strip=True)
+    return nh3.clean(content, tags=set())
 
 
 def sanitize_url(url: str | None) -> str | None:
