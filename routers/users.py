@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, field_validator
 
 from config import settings
+from services.audit_log import record_admin_audit_event
 from services.auth import ensure_admin, get_current_user, get_current_user_optional
 from services.database import get_db
 from services.sanitizer import sanitize_url
@@ -504,6 +505,16 @@ async def update_user_role(
     log_role_change(
         admin_id=current_user["id"], target_user_id=user_id, old_role=old_role, new_role=new_role
     )
+    record_admin_audit_event(
+        db,
+        actor_user_id=current_user["id"],
+        actor_username=current_user.get("username"),
+        target_user_id=user_id,
+        target_username=target_user.get("username"),
+        action="role_change",
+        old_value=old_role,
+        new_value=new_role,
+    )
 
     return {
         "id": updated_user.get("id"),
@@ -573,6 +584,17 @@ async def ban_user(
         details={"target_user_id": target["id"], "reason": update.reason},
         severity="WARNING",
     )
+    record_admin_audit_event(
+        db,
+        actor_user_id=current_user["id"],
+        actor_username=current_user.get("username"),
+        target_user_id=target["id"],
+        target_username=target.get("username"),
+        action="ban" if update.banned else "unban",
+        old_value=str(bool(target.get("banned"))).lower(),
+        new_value=str(update.banned).lower(),
+        reason=update.reason,
+    )
     return {"id": target["id"], "username": target.get("username"), "banned": update.banned,
             "auth_updated": auth_updated}
 
@@ -617,6 +639,16 @@ async def delete_user(
         user_id=current_user["id"],
         details={"target_user_id": target["id"], "username": target.get("username")},
         severity="WARNING",
+    )
+    record_admin_audit_event(
+        db,
+        actor_user_id=current_user["id"],
+        actor_username=current_user.get("username"),
+        target_user_id=target["id"],
+        target_username=target.get("username"),
+        action="delete",
+        old_value=target.get("role", "user"),
+        new_value="deleted",
     )
     return {"id": target["id"], "deleted": True, "auth_deleted": auth_deleted}
 

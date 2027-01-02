@@ -18,6 +18,7 @@ from slowapi.util import get_remote_address
 from config import load_settings_from_env, settings
 from routers import (
     activities,
+    audit_logs,
     blog_posts,
     collections,
     dev,
@@ -571,6 +572,7 @@ app.include_router(activities.router)
 app.include_router(scrapers.router)
 app.include_router(requests.router)
 app.include_router(users.router)
+app.include_router(audit_logs.router)
 app.include_router(product_urls.router)
 app.include_router(images.router)
 app.include_router(collections.router)

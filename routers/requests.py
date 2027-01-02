@@ -23,6 +23,7 @@ from routers.collections import (
     _existing_product_ids_in_collection,
     _get_next_entry_position,
 )
+from services.audit_log import record_admin_audit_event
 from services.auth import get_current_user
 from services.database import get_db, wait_for_row_visibility
 from services.http_errors import server_error
@@ -700,6 +701,17 @@ def _grant_permission(db, request_data: dict, reviewer_id: str | None = None):
                 "admin_update_user_role RPC failed; fallback direct role update succeeded",
                 extra={"user_id": user_id, "request_type": request_type},
             )
+
+        record_admin_audit_event(
+            db,
+            actor_user_id=reviewer_id,
+            target_user_id=user_id,
+            target_username=request_data.get("user_name"),
+            action="role_change",
+            old_value="user",
+            new_value=request_type,
+            reason=f"Approved {request_type} request {request_data.get('id', '')}".strip(),
+        )
 
     elif request_type == "source-domain":
         # Auto-add supported source domain if not present
